@@ -1117,16 +1117,42 @@
   function downloadPdf(scope) {
     var html = buildDocHtml(scope);
     if (!html) { toast('Nothing to download yet'); return; }
-    var blob = new Blob([html], { type: 'text/html' });
+    if (!window.ChartPdf || typeof window.ChartPdf.build !== 'function') { toast('PDF download is unavailable. Use Print instead.'); return; }
+    var container = document.createElement('div');
+    container.innerHTML = html;
+    var parts = [];
+    Array.prototype.forEach.call(container.querySelectorAll('.doc-part'), function (section) {
+      var heading = section.querySelector('h1');
+      var blocks = [];
+      function visit(node) {
+        if (node.nodeType !== 1) return;
+        var tag = node.tagName.toLowerCase();
+        if (tag === 'h1') return;
+        if (tag === 'h2') { blocks.push({ t: 'h2', text: node.textContent.trim(), color: node.classList.contains('doc-red') ? 'red' : 'teal' }); return; }
+        if (tag === 'p') { var p = node.textContent.trim(); if (p) blocks.push({ t: 'p', runs: [{ text: p }] }); return; }
+        if (tag === 'ul' || tag === 'ol') {
+          var items = Array.prototype.map.call(node.querySelectorAll(':scope > li'), function (li) { return [{ text: li.textContent.trim() }]; }).filter(function (runs) { return runs[0].text; });
+          if (items.length) blocks.push({ t: tag, items: items });
+          return;
+        }
+        if (node.classList && node.classList.contains('doc-diff-top')) { blocks.push({ t: 'p', runs: [{ text: node.textContent.trim(), bold: true }] }); return; }
+        Array.prototype.forEach.call(node.children, visit);
+      }
+      Array.prototype.forEach.call(section.children, visit);
+      parts.push({ title: heading ? heading.textContent.trim() : 'ChartScribe', meta: parts.length ? [] : docMetaBits(), blocks: blocks });
+    });
+    if (!parts.length) { toast('Nothing to download yet'); return; }
+    var bytes = window.ChartPdf.build({ parts: parts, footer: DOC_FOOT, title: 'ChartScribe — ' + (scope === 'tab' ? activeTabTitle() : 'Full Chart') });
+    var blob = new Blob([bytes], { type: 'application/pdf' });
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url;
-    a.download = 'chartscribe-note-' + new Date().toISOString().split('T')[0] + '.html';
+    a.download = 'chartscribe-note-' + new Date().toISOString().split('T')[0] + '.pdf';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    toast('HTML downloaded — open in browser and print to PDF if desired');
+    toast('PDF downloaded');
   }
 
   function printPreview(scope) {
@@ -1372,6 +1398,7 @@
     });
 
     $('copyBtn').addEventListener('click', copyActive);
+    $('pdfBtn').addEventListener('click', function () { downloadPdf('tab'); });
     $('printBtn').addEventListener('click', openPrintModal);
     $('closePrintBtn').addEventListener('click', closePrintModal);
     $('printModal').addEventListener('click', function (e) { if (e.target === this) closePrintModal(); });

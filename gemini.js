@@ -457,19 +457,31 @@
     var timer = controller && timeoutMs > 0 ? setTimeout(function () { controller.abort(); }, timeoutMs) : null;
 
     var res, rawText = '', data = null;
+    var attempt = 0;
     try {
-      res = await opts.fetchImpl(base + '/interactions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': opts.apiKey },
-        body: JSON.stringify(payload),
-        signal: controller ? controller.signal : undefined
-      });
-      rawText = await res.text();
-    } catch (e) {
-      if (e && e.name === 'AbortError') {
-        throw GeminiError('Gemini took too long to respond. Try again, or pick a faster model.', 'timeout');
+      while (true) {
+        try {
+          res = await opts.fetchImpl(base + '/interactions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': opts.apiKey },
+            body: JSON.stringify(payload),
+            signal: controller ? controller.signal : undefined
+          });
+          rawText = await res.text();
+        } catch (e) {
+          if (e && e.name === 'AbortError') {
+            throw GeminiError('Gemini took too long to respond. Try again, or pick a faster model.', 'timeout');
+          }
+          if (attempt++ < 1) {
+            await new Promise(function (resolve) { setTimeout(resolve, 700); });
+            continue;
+          }
+          throw GeminiError('Could not reach Gemini. Check your internet connection, or use the local server option (node server.js).', 'network', e && e.message ? e.message : String(e));
+        }
+        if (res.ok || attempt > 0 || (res.status !== 429 && res.status < 500)) break;
+        attempt++;
+        await new Promise(function (resolve) { setTimeout(resolve, 700); });
       }
-      throw GeminiError('Could not reach Gemini. Check your internet connection, or use the local server option (node server.js).', 'network', e && e.message ? e.message : String(e));
     } finally {
       if (timer) clearTimeout(timer);
     }

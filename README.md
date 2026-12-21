@@ -83,7 +83,7 @@ When people open ChartScribe through `server.js` (http/https), the app runs in *
 - **Print / Save PDF** opens a **print preview** with a clean, formatted document (ChartScribe header, patient header with age/sex only, headings, lists, likelihood tags and a “de-identified draft” footer):
   - **This tab** — just the tab you were on (SOAP Note, Differentials, Questions to Ask, Signs & Symptoms, Initial Workup, Referral Letter or Discharge Summary).
   - **Full chart** — every available part in order (SOAP → Differentials → Questions → Signs & Symptoms → Workup → Referral Letter → Discharge Summary), each starting on a new page when printed.
-  - Buttons: **Print / Save as PDF** (opens the browser print dialog; choose “Save as PDF” as the destination), **Copy text** (copies the previewed scope, formatted), **Download HTML** (saves a standalone `.html` file that opens in any browser and prints the same way — handy if printing is blocked or you want to email/archive the document), and **Close**.
+  - Buttons: **Download PDF** (saves a real PDF file), **Print** (opens the browser print dialog), and **Copy text** (copies the selected scope, formatted).
   - Escape or clicking the backdrop closes the dialogs.
 - Printing uses a dedicated print stylesheet, so only the formatted document is printed — not the app interface.
 
