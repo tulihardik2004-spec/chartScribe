@@ -1,0 +1,6 @@
+# Secrets and things that should never end up inside an image
+.env
+node_modules
+tests
+check-gemini.js
+.git

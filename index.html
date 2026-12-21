@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ChartScribe — Clean notes from rough notes</title>
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="De-identified rough clinical notes — typed or a photo/PDF — become clean SOAP notes, a differential &amp; workup guide, referral letters and discharge summaries. No sign-up, no patient identifiers.">
+  <meta property="og:title" content="ChartScribe — clean chart notes from rough notes">
+  <meta property="og:description" content="Type or snap rough clinical notes (no patient identifiers) → SOAP note, differential &amp; workup guide, referral letter, discharge summary. Free demo — no sign-up needed.">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="ChartScribe">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d8a83'/%3E%3Cpath d='M16 8v16M8 16h16' stroke='white' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">+</span>
+      <span>Chart<b>Scribe</b></span>
+    </div>
+    <div class="top-actions">
+      <span id="trialBadge" class="badge">5 free notes left</span>
+      <button id="aiBtn" class="btn ghost sm ai-btn" type="button"><span class="dot"></span> AI: Built-in</button>
+      <button id="historyBtn" class="btn ghost" type="button">History <span id="historyCount" class="pill">0</span></button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- INPUT -->
+    <section id="inputCard" class="card input-card" aria-labelledby="inputTitle">
+      <h1 id="inputTitle">Turn rough notes into clean charts</h1>
+      <p class="sub">Type the way you think. ChartScribe structures it into SOAP notes, a differential &amp; workup guide, referral letters and discharge summaries.</p>
+
+      <div class="privacy-banner" role="note">
+        <span class="privacy-ico" aria-hidden="true">🔒</span>
+        <span><b>Confidential by design — use de-identified notes only.</b> Don't enter patient names, hospital/MRN numbers, dates of birth, addresses or phone numbers. Obvious identifiers like “Mr John Doe” or “Name: …” are automatically replaced with <code>[name removed]</code> before anything is sent. Notes go to Google Gemini only when you press Generate, and saved notes stay in this browser.</span>
+      </div>
+
+      <div class="meta-grid">
+        <label class="field">Age
+          <input id="patientAge" type="number" min="0" max="130" placeholder="34">
+        </label>
+        <label class="field">Visit type
+          <select id="visitType">
+            <option>New visit</option>
+            <option>Follow-up</option>
+            <option>Urgent care</option>
+            <option>Annual physical</option>
+          </select>
+        </label>
+      </div>
+
+      <label class="field block">Rough notes — no patient identifiers
+        <textarea id="notesInput" rows="9" spellcheck="true"
+          placeholder="e.g. 34F sore throat 3 days, fever 38.4, no cough. BP 118/76 HR 88 temp 38.4. throat red, no exudate. likely viral pharyngitis. paracetamol 500mg prn, fluids, review if fever >3 days"></textarea>
+      </label>
+      <p id="privacyNote" class="privacy-note hidden" role="status"></p>
+
+      <div class="attach-row">
+        <button id="attachBtn" class="btn ghost sm attach-btn" type="button" aria-describedby="attachHint">
+          <span class="attach-ico" aria-hidden="true">📎</span> Add image or file
+        </button>
+        <span id="attachHint" class="attach-hint">or drag &amp; drop, or paste a photo — Gemini reads handwriting, letters, labs &amp; PDFs. Photos/PDFs may contain names: they are sent to Gemini with instructions to leave identifiers out of the transcription.</span>
+        <input id="attachInput" type="file" class="hidden" multiple
+          accept="image/png,image/jpeg,image/webp,image/heic,image/heif,application/pdf,.pdf,.txt,.md,.csv,text/plain">
+      </div>
+      <div id="attachList" class="attach-list hidden" aria-live="polite"></div>
+      <div id="dropOverlay" class="drop-overlay hidden" aria-hidden="true"><span>Drop to attach</span></div>
+
+      <div class="examples">
+        <span class="examples-label">Try an example:</span>
+        <button class="chip" type="button" data-example="soreThroat">Sore throat</button>
+        <button class="chip" type="button" data-example="diabetes">Diabetes follow-up</button>
+        <button class="chip" type="button" data-example="chestPain">Chest pain</button>
+      </div>
+
+      <button id="generateBtn" class="btn primary big" type="button">
+        Generate notes <span class="kbd">Ctrl + Enter</span>
+      </button>
+      <p id="trialNote" class="trial-note hidden" role="status"></p>
+      <p id="engineLine" class="engine-line"></p>
+    </section>
+
+    <!-- OUTPUT -->
+    <section class="card output-card" aria-labelledby="outputTitle">
+      <h2 id="outputTitle" class="sr-only">Structured notes</h2>
+      <div class="tabs" role="tablist">
+        <button class="tab active" type="button" role="tab" data-tab="soap" aria-selected="true">SOAP Note</button>
+        <button class="tab" type="button" role="tab" data-tab="diff" aria-selected="false">Differentials<span id="guideTabDot" class="tab-dot hidden" aria-hidden="true"></span></button>
+        <button class="tab" type="button" role="tab" data-tab="questions" aria-selected="false">Questions to Ask</button>
+        <button class="tab" type="button" role="tab" data-tab="checks" aria-selected="false">Signs &amp; Symptoms</button>
+        <button class="tab" type="button" role="tab" data-tab="workup" aria-selected="false">Initial Workup</button>
+        <button class="tab" type="button" role="tab" data-tab="referral" aria-selected="false">Referral Letter</button>
+        <button class="tab" type="button" role="tab" data-tab="discharge" aria-selected="false">Discharge Summary</button>
+      </div>
+
+      <div id="outputEmpty" class="empty">
+        <div class="empty-icon" aria-hidden="true">✎</div>
+        <p><b>Your structured notes will appear here.</b></p>
+        <p class="sub">Enter rough notes on the left and press <b>Generate notes</b>.</p>
+      </div>
+
+      <div id="outputBody" class="hidden">
+        <div id="outputEngine" class="engine-chip hidden"></div>
+        <div id="soapPane" class="pane">
+          <label class="field soap-field"><span class="lbl"><span class="tag s">S</span> Subjective</span>
+            <textarea id="soapS" rows="3"></textarea>
+          </label>
+          <label class="field soap-field"><span class="lbl"><span class="tag o">O</span> Objective</span>
+            <textarea id="soapO" rows="3"></textarea>
+          </label>
+          <label class="field soap-field"><span class="lbl"><span class="tag a">A</span> Assessment</span>
+            <textarea id="soapA" rows="3"></textarea>
+          </label>
+          <label class="field soap-field"><span class="lbl"><span class="tag p">P</span> Plan</span>
+            <textarea id="soapP" rows="3"></textarea>
+          </label>
+        </div>
+
+        <div id="guidePane" class="pane hidden">
+          <div id="guideBody"></div>
+        </div>
+
+        <div id="referralPane" class="pane hidden">
+          <textarea id="referralText" class="letter" rows="17" aria-label="Referral letter"></textarea>
+        </div>
+        <div id="dischargePane" class="pane hidden">
+          <textarea id="dischargeText" class="letter" rows="17" aria-label="Discharge summary"></textarea>
+        </div>
+
+        <div id="outputActions" class="output-actions">
+          <button id="copyBtn" class="btn ghost" type="button" title="Copy the active tab as formatted text (or plain text)">Copy</button>
+          <button id="pdfBtn" class="btn ghost" type="button" title="Download the active tab as a real PDF file">Download PDF</button>
+          <button id="printBtn" class="btn ghost" type="button" title="Preview, download as PDF, or print the active tab or the full chart">Print / Export…</button>
+          <button id="saveBtn" class="btn primary" type="button">Save to history</button>
+        </div>
+        <p class="disclaimer">Draft only — review and verify every line before saving to a patient record. Do not add patient identifiers. Not a substitute for clinical judgment.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-foot">
+    <p><b>Privacy &amp; safety:</b> ChartScribe is a de-identified demo for documentation and learning. Never enter patient names or identifying details. Typed notes, the SOAP sections and attachments are sent to Google Gemini for processing only when you press Generate or Refresh guide; saved notes stay in this browser and are never uploaded to our server. AI output is a draft and may be wrong — verify everything before clinical use; it is not medical advice or a diagnosis.</p>
+  </footer>
+
+  <!-- HISTORY DRAWER -->
+  <div id="drawerBackdrop" class="backdrop hidden"></div>
+  <aside id="historyDrawer" class="drawer hidden" aria-label="Note history">
+    <div class="drawer-head">
+      <h2>Saved notes</h2>
+      <button id="closeDrawerBtn" class="icon-btn" type="button" aria-label="Close history">×</button>
+    </div>
+    <p class="drawer-note">Private to this browser — saved notes stay on this device and are never uploaded or shown to anyone else.</p>
+    <div id="historyList" class="history-list"></div>
+  </aside>
+
+  <!-- AI SETTINGS MODAL -->
+  <div id="aiModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="aiTitle">
+    <div class="modal narrow">
+      <button id="closeAiBtn" class="icon-btn close" type="button" aria-label="Close AI settings">×</button>
+      <h2 id="aiTitle">AI settings</h2>
+      <p class="sub">Connect Google Gemini for smarter note structuring. The built-in rule engine stays available as a fallback.</p>
+
+      <div id="aiServerInfo" class="ai-callout hidden"></div>
+
+      <label class="field">Gemini API key
+        <input id="geminiKey" type="password" placeholder="AIza..." autocomplete="off" spellcheck="false">
+      </label>
+      <p class="hint">Get a free key at <b>aistudio.google.com/apikey</b>. A key entered here is saved only in this browser. For a more secure setup, put it in <code>.env</code> and run <code>node server.js</code> instead — the key then never reaches the browser.</p>
+
+      <div class="grid-2">
+        <label class="field">Model
+          <select id="geminiModel"></select>
+        </label>
+        <label class="field">Custom model ID <span class="opt">(optional — overrides the list)</span>
+          <input id="geminiModelCustom" type="text" placeholder="e.g. gemini-3.1-flash-lite" autocomplete="off" spellcheck="false">
+        </label>
+      </div>
+
+      <label class="check">
+        <input id="geminiEnabled" type="checkbox" checked>
+        <span>Use Gemini when generating notes (falls back to built-in rules if a request fails)</span>
+      </label>
+
+      <div id="aiStatus" class="ai-status" role="status"></div>
+
+      <div class="output-actions">
+        <button id="aiTestBtn" class="btn ghost" type="button">Test connection</button>
+        <button id="aiClearBtn" class="btn ghost danger" type="button">Remove key</button>
+        <button id="aiSaveBtn" class="btn primary" type="button">Save settings</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PRINT / EXPORT PREVIEW -->
+  <div id="printModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="printTitle">
+    <div class="modal doc-modal">
+      <button id="closePrintBtn" class="icon-btn close" type="button" aria-label="Close print preview">×</button>
+      <div class="doc-toolbar">
+        <div>
+          <h2 id="printTitle">Print &amp; export</h2>
+          <p class="sub">A clean, formatted document — download it as a real PDF file, print it, copy it, or save it as HTML.</p>
+        </div>
+        <div class="seg" role="group" aria-label="What to print">
+          <button id="scopeTabBtn" class="seg-btn active" type="button">This tab</button>
+          <button id="scopeAllBtn" class="seg-btn" type="button">Full chart</button>
+        </div>
+      </div>
+      <div id="printPreview" class="paper" tabindex="0"></div>
+      <div class="doc-actions">
+        <button id="doPdfBtn" class="btn primary" type="button">Download PDF</button>
+        <button id="doPrintBtn" class="btn ghost" type="button">Print</button>
+        <button id="doCopyBtn" class="btn ghost" type="button">Copy text</button>
+        <button id="doDownloadBtn" class="btn ghost" type="button">Download HTML</button>
+        <button id="doCloseBtn" class="btn ghost" type="button">Close</button>
+      </div>
+      <p class="doc-hint"><b>Download PDF</b> saves a ready-to-open PDF file straight to your device — no print dialog or printer needed. <b>Print</b> opens your browser’s print dialog (choose “Save as PDF” there if you prefer).</p>
+    </div>
+  </div>
+
+  <!-- COPY FALLBACK (shown only if the browser blocks clipboard access) -->
+  <div id="copyModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="copyTitle">
+    <div class="modal narrow">
+      <button id="closeCopyBtn" class="icon-btn close" type="button" aria-label="Close copy dialog">×</button>
+      <h2 id="copyTitle">Copy manually</h2>
+      <p class="sub">Your browser blocked automatic copying. The text below is already selected — press <b>Ctrl+C</b> (or <b>⌘C</b> / long-press → Copy) to copy it.</p>
+      <textarea id="copyFallbackText" class="copy-area" rows="12" readonly aria-label="Text to copy"></textarea>
+      <div class="doc-actions">
+        <button id="copySelectBtn" class="btn primary" type="button">Select all</button>
+        <button id="copyFallbackCloseBtn" class="btn ghost" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PRINT AREA -->
+  <div id="printArea" class="print-area" aria-hidden="true"></div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="parser.js"></script>
+  <script src="privacy.js"></script>
+  <script src="pdf.js"></script>
+  <script src="gemini.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
