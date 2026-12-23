@@ -2,6 +2,7 @@
    Run: node tests/server.test.js */
 const assert = require('assert');
 const http = require('http');
+const crypto = require('crypto');
 
 process.env.GEMINI_MODEL = 'gemini-helium';
 process.env.GEMINI_API_KEY = 'TEST_SERVER_KEY';
@@ -55,7 +56,7 @@ const sbState = {
     { code: 'CADET-EXPIRED-1', label: 'Old', expires_on: '2020-01-01', monthly_limit: 50, used: 0, used_period: '', active: true },
     { code: 'CADET-OFF-00001', label: 'Off', expires_on: '2099-12-31', monthly_limit: 50, used: 0, used_period: '', active: false }
   ],
-  devices: [], notes: [], daily: [], fail: false
+  devices: [], notes: [], daily: [], trial: [], fail: false
 };
 const mockSupabase = http.createServer(function (req, res) {
   let body = '';
@@ -100,6 +101,7 @@ const mockSupabase = http.createServer(function (req, res) {
         if (table === 'devices') idx = arr.findIndex(function (r) { return r.code === row.code && r.device_id === row.device_id; });
         else if (table === 'notes') idx = arr.findIndex(function (r) { return r.id === row.id; });
         else if (table === 'daily') idx = arr.findIndex(function (r) { return r.day === row.day; });
+        else if (table === 'trial') idx = arr.findIndex(function (r) { return r.ip === row.ip; });
         else idx = arr.findIndex(function (r) { return r.code === row.code; });
         const now = new Date().toISOString();
         if (idx >= 0) arr[idx] = Object.assign({}, arr[idx], row);
@@ -479,6 +481,49 @@ test('demo trial is enforced server-side per visitor IP and survives fresh clien
     const otherHeaders = { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.77' };
     assert.strictEqual((await post('/api/structure', otherHeaders)).status, 200);
     assert.strictEqual((await (await fetch(base + '/api/trial', { headers: { 'X-Forwarded-For': '198.51.100.77' } })).json()).remaining, 1);
+  } finally {
+    process.env.FREE_NOTES_LIMIT = savedLimit;
+  }
+});
+
+test('demo trial count is stored in Supabase (hashed IP) and survives a restart', async () => {
+  const savedLimit = process.env.FREE_NOTES_LIMIT;
+  process.env.FREE_NOTES_LIMIT = '2';
+  try {
+    const hash = ip => crypto.createHash('sha256').update('chartcadet-trial:' + ip).digest('hex');
+    const IP = '198.51.100.150';
+    const headers = { 'Content-Type': 'application/json', 'X-Forwarded-For': IP };
+    const post = () => fetch(base + '/api/structure', { method: 'POST', headers: headers, body: JSON.stringify({ notes: '34F sore throat' }) });
+
+    assert.strictEqual((await post()).status, 200);
+    assert.strictEqual((await post()).status, 200);
+    const row = sbState.trial.find(r => r.ip === hash(IP));
+    assert(row, 'trial row written to Supabase');
+    assert.strictEqual(row.used, 2);
+    assert(!sbState.trial.some(r => r.ip === IP), 'raw IP is never stored in the trial table');
+
+    // A fresh server process (empty memory + no local file) still reads the count from Supabase.
+    const IP2 = '198.51.100.151';
+    sbState.trial.push({ ip: hash(IP2), used: 2 });
+    const t = await (await fetch(base + '/api/trial', { headers: { 'X-Forwarded-For': IP2 } })).json();
+    assert.deepStrictEqual(t, { limit: 2, used: 2, remaining: 0 });
+    const blocked = await fetch(base + '/api/structure', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': IP2 }, body: JSON.stringify({ notes: 'x' }) });
+    assert.strictEqual(blocked.status, 429);
+    assert.strictEqual((await blocked.json()).code, 'trial-exhausted');
+
+    // If Supabase is down the local count still enforces the limit instead of letting everyone through.
+    const IP3 = '198.51.100.152';
+    const h3 = { 'Content-Type': 'application/json', 'X-Forwarded-For': IP3 };
+    assert.strictEqual((await fetch(base + '/api/structure', { method: 'POST', headers: h3, body: JSON.stringify({ notes: 'a' }) })).status, 200);
+    sbState.fail = true;
+    try {
+      assert.strictEqual((await fetch(base + '/api/structure', { method: 'POST', headers: h3, body: JSON.stringify({ notes: 'b' }) })).status, 200);
+      const third = await fetch(base + '/api/structure', { method: 'POST', headers: h3, body: JSON.stringify({ notes: 'c' }) });
+      assert.strictEqual(third.status, 429);
+      assert.strictEqual((await third.json()).code, 'trial-exhausted');
+    } finally {
+      sbState.fail = false;
+    }
   } finally {
     process.env.FREE_NOTES_LIMIT = savedLimit;
   }

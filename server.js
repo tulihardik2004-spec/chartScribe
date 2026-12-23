@@ -8,13 +8,15 @@
      HOST             optional, default 127.0.0.1 (or 0.0.0.0 when PORT is set)
      AI_RATE_LIMIT    optional, max AI requests per IP per 10 minutes, default 30 (0 = unlimited)
      FREE_NOTES_LIMIT optional, free note generations per IP, default 5 (0 = unlimited)
-     TRIAL_STORE      optional, file used to persist trial counts, default .trial-usage.json ("memory" = no file)
+     TRIAL_STORE      optional, file used to persist trial counts, default .trial-usage.json ("memory" = no file;
+                      ignored for counting when Supabase is configured — counts live in the `trial` table then)
 */
 'use strict';
 
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const Gemini = require('./gemini.js');
 const Privacy = require('./privacy.js');
 
@@ -202,6 +204,37 @@ function trialFor(ip) {
   const rec = trialUsage.get(ip);
   const used = rec ? rec.used : 0;
   return { limit: limit, used: used, remaining: limit ? Math.max(0, limit - used) : 0 };
+}
+
+/* Render's disk is ephemeral, so a file-only counter resets on every restart or spin-down.
+   When Supabase is configured the count is kept in the `trial` table instead (keyed by a
+   hash of the IP, never the raw address); the file stays as the offline fallback. */
+function trialKey(ip) {
+  return crypto.createHash('sha256').update('chartcadet-trial:' + String(ip || '')).digest('hex');
+}
+
+async function trialForIp(ip) {
+  const local = trialFor(ip);
+  if (!sbEnabled()) return local;
+  const limit = freeNotesLimit();
+  let used = local.used;
+  try {
+    const rows = await sb('trial?ip=eq.' + encodeURIComponent(trialKey(ip)) + '&select=used');
+    const dbUsed = rows && rows[0] ? (Number(rows[0].used) || 0) : 0;
+    if (dbUsed >= used) used = dbUsed;
+    else {
+      await sb('trial', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: { ip: trialKey(ip), used: used, updated_at: new Date().toISOString() } });
+    }
+    if (used !== local.used) { trialUsage.set(ip, { used: used, updatedAt: Date.now() }); saveTrialUsage(); }
+  } catch (e) { /* Supabase unreachable: fall back to the local count */ }
+  return { limit: limit, used: used, remaining: limit ? Math.max(0, limit - used) : 0 };
+}
+
+async function saveTrialToDb(ip, used) {
+  if (!sbEnabled()) return;
+  try {
+    await sb('trial', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: { ip: trialKey(ip), used: used, updated_at: new Date().toISOString() } });
+  } catch (e) { /* best effort — the local mirror still holds the count */ }
 }
 
 function trialBlocked(res, info) {
@@ -507,7 +540,7 @@ async function checkTrial(req, res, mode) {
   const limit = freeNotesLimit();
   if (!limit) return true;
   const ip = clientIp(req);
-  const info = trialFor(ip);
+  const info = await trialForIp(ip);
   if (mode === 'guide') {
     if (info.used < limit) return true;
     const grants = guideGrants.get(ip) || 0;
@@ -523,6 +556,7 @@ async function checkTrial(req, res, mode) {
     for (const [key, rec] of trialUsage) { if (rec.updatedAt < cutoff) trialUsage.delete(key); }
   }
   saveTrialUsage();
+  await saveTrialToDb(ip, info.used + 1);
   return true;
 }
 
@@ -730,7 +764,8 @@ function createServer() {
     if (req.method === 'GET' && pathname === '/api/trial') {
       const code = requestCode(req);
       if (code) { handleCodeTrial(req, res, code); return; }
-      return sendJson(res, 200, trialFor(clientIp(req)));
+      trialForIp(clientIp(req)).then(function (info) { sendJson(res, 200, info); });
+      return;
     }
     if (pathname === '/api/notes' && (req.method === 'GET' || req.method === 'POST' || req.method === 'DELETE')) {
       handleNotes(req, res);

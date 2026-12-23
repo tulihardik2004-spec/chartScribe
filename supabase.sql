@@ -41,6 +41,15 @@ create table if not exists daily (
   notes int default 0
 );
 
+-- Free-trial counts (5 free notes per visitor IP). Kept here instead of a local file so
+-- Render restarts / redeploys / spin-downs do not reset anyone's remaining notes.
+-- `ip` holds a sha256 hash of the visitor's IP, never the raw address.
+create table if not exists trial (
+  ip text primary key,
+  used int not null default 0,
+  updated_at timestamptz default now()
+);
+
 -- Your own test code. Change the code and label if you like.
 -- The label is what prints on the PDF and print header as "For <label>".
 insert into codes (code, label, expires_on, monthly_limit)
