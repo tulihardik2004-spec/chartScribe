@@ -1,5 +1,7 @@
 # Secrets and things that should never end up inside an image
 .env
+.trial-usage.json
+.trial-usage.json.tmp
 node_modules
 tests
 check-gemini.js
