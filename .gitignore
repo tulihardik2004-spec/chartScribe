@@ -3,3 +3,7 @@
 
 # Dependencies (none required, but just in case)
 node_modules/
+
+# Server-side demo trial counts (per-IP usage, created at runtime)
+.trial-usage.json
+.trial-usage.json.tmp

@@ -24,6 +24,7 @@
   var toastTimer = null;
   var busy = false;
   var serverInfo = null;
+  var serverTrial = null;
   var guideSeq = 0;
   var printSeq = 0;
 
@@ -191,8 +192,26 @@
 
   /* ---------- demo trial: 5 free notes, no paid plan ---------- */
 
+  // When served by server.js the count comes from the server (per visitor IP), so incognito
+  // windows and cleared browser storage don't reset it. file:// keeps using localStorage.
+  function trialUsed() {
+    if (serverTrial) return serverTrial.used || 0;
+    return load(KEYS.uses, 0);
+  }
+
+  function refreshTrial() {
+    if (!/^https?:$/.test(location.protocol) || typeof fetch !== 'function') return Promise.resolve();
+    return fetch('/api/trial', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      if (d && typeof d.used === 'number' && d.limit) {
+        FREE_LIMIT = d.limit;
+        serverTrial = { limit: d.limit, used: d.used, remaining: d.remaining };
+        updateTrialUi();
+      }
+    }).catch(function () {});
+  }
+
   function trialUsedUp() {
-    return load(KEYS.uses, 0) >= FREE_LIMIT;
+    return trialUsed() >= FREE_LIMIT;
   }
 
   function idleGenerateLabel() {
@@ -202,7 +221,7 @@
   }
 
   function updateTrialUi() {
-    var uses = load(KEYS.uses, 0);
+    var uses = trialUsed();
     var left = Math.max(0, FREE_LIMIT - uses);
     var badge = $('trialBadge');
     badge.textContent = left === 0
@@ -576,7 +595,7 @@
     if (!raw && !pending) { toast(t('Type some rough notes first, or attach an image or file')); $('notesInput').focus(); return; }
 
     // Demo trial: stop accepting notes after the 5 free tries (no paid plan).
-    var uses = load(KEYS.uses, 0);
+    var uses = trialUsed();
     if (uses >= FREE_LIMIT) {
       toast(t('You have used all {n} free notes — this demo trial is complete.', { n: FREE_LIMIT }), 6000);
       return;
@@ -619,6 +638,11 @@
           clearAttachments(true);
         } catch (err) {
           setBusy(false);
+          if (err && err.code === 'trial-exhausted') {
+            refreshTrial();
+            toast(t('You have used all {n} free notes — this demo trial is complete.', { n: FREE_LIMIT }), 6000);
+            return;
+          }
           attachFailed = true;
           aiError = (err && err.message) || t('Could not read the attachment.');
           if (!raw) {
@@ -641,6 +665,11 @@
             return;
           }
         } catch (err) {
+          if (err && err.code === 'trial-exhausted') {
+            refreshTrial();
+            toast(t('You have used all {n} free notes — this demo trial is complete.', { n: FREE_LIMIT }), 6000);
+            return;
+          }
           aiError = (err && err.message) || t('Gemini request failed.');
           parsed = null;
           fellBack = true;
@@ -656,8 +685,10 @@
     }
 
     // Count one note against the demo trial (5 notes total).
-    save(KEYS.uses, uses + 1);
+    if (serverTrial) serverTrial = { limit: FREE_LIMIT, used: Math.min(FREE_LIMIT, uses + 1), remaining: Math.max(0, FREE_LIMIT - uses - 1) };
+    else save(KEYS.uses, uses + 1);
     updateTrialUi();
+    refreshTrial();
 
     // If the age field was blank, fill it from the notes ("34F ...").
     if (!$('patientAge').value && parsed.demographics && parsed.demographics.age) $('patientAge').value = parsed.demographics.age;
@@ -1759,6 +1790,7 @@
     // Drop the old demo "Pro plan" flag so every visitor gets exactly the 5-note demo trial.
     try { localStorage.removeItem('chartcadet.plan.v1'); } catch (e) {}
     updateTrialUi();
+    if (overHttp) refreshTrial();
     updateHistoryCount();
     renderHistory();
   }

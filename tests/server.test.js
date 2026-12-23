@@ -6,6 +6,8 @@ const http = require('http');
 process.env.GEMINI_MODEL = 'gemini-helium';
 process.env.GEMINI_API_KEY = 'TEST_SERVER_KEY';
 process.env.AI_RATE_LIMIT = '0'; // the rate-limit test enables it temporarily
+process.env.FREE_NOTES_LIMIT = '0'; // the trial test enables it temporarily
+process.env.TRIAL_STORE = 'memory';
 
 const CHECKS = [];
 function test(name, fn) { CHECKS.push([name, fn]); }
@@ -354,6 +356,57 @@ test('AI endpoints are rate limited per client IP, share one bucket and recover'
     assert.strictEqual((await fetch(base + '/api/health')).status, 200);
   } finally {
     process.env.AI_RATE_LIMIT = saved;
+  }
+});
+
+test('demo trial is enforced server-side per visitor IP and survives fresh clients', async () => {
+  const savedLimit = process.env.FREE_NOTES_LIMIT;
+  process.env.FREE_NOTES_LIMIT = '2';
+  try {
+    const IP = '198.51.100.42';
+    const headers = { 'Content-Type': 'application/json', 'X-Forwarded-For': IP };
+    const post = (path, hdrs) => fetch(base + path, { method: 'POST', headers: hdrs || headers, body: JSON.stringify({ notes: '34F sore throat 3 days' }) });
+
+    assert.deepStrictEqual(await (await fetch(base + '/api/trial', { headers: { 'X-Forwarded-For': IP } })).json(), { limit: 2, used: 0, remaining: 2 });
+
+    assert.strictEqual((await post('/api/structure')).status, 200);
+    assert.strictEqual((await post('/api/structure')).status, 200);
+    assert.deepStrictEqual(await (await fetch(base + '/api/trial', { headers: { 'X-Forwarded-For': IP } })).json(), { limit: 2, used: 2, remaining: 0 });
+
+    // A fresh client (no cookies, no localStorage — like an incognito window) from the same IP is still blocked.
+    const blocked = await post('/api/structure');
+    assert.strictEqual(blocked.status, 429);
+    const body = await blocked.json();
+    assert.strictEqual(body.code, 'trial-exhausted');
+    assert(/Demo trial complete/.test(body.error));
+    assert.strictEqual(body.trial.used, 2);
+
+    // Attachment extraction is blocked too once the trial is used up.
+    const ex = await fetch(base + '/api/extract', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': IP },
+      body: JSON.stringify({ attachments: [{ mimeType: 'image/png', data: 'AAAA' }] })
+    });
+    assert.strictEqual(ex.status, 429);
+    assert.strictEqual((await ex.json()).code, 'trial-exhausted');
+
+    // Each counted note still gets its guide (2 grants), then guide requests are blocked as well.
+    assert.strictEqual((await post('/api/guide')).status, 200);
+    assert.strictEqual((await post('/api/guide')).status, 200);
+    const guideBlocked = await post('/api/guide');
+    assert.strictEqual(guideBlocked.status, 429);
+    assert.strictEqual((await guideBlocked.json()).code, 'trial-exhausted');
+
+    // A spoofed X-Forwarded-For prefix cannot dodge the count; the proxy-appended last IP wins.
+    const spoof = await post('/api/structure', { 'Content-Type': 'application/json', 'X-Forwarded-For': '192.0.2.1, ' + IP });
+    assert.strictEqual(spoof.status, 429);
+
+    // Another visitor IP has their own fresh trial.
+    const otherHeaders = { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.77' };
+    assert.strictEqual((await post('/api/structure', otherHeaders)).status, 200);
+    assert.strictEqual((await (await fetch(base + '/api/trial', { headers: { 'X-Forwarded-For': '198.51.100.77' } })).json()).remaining, 1);
+  } finally {
+    process.env.FREE_NOTES_LIMIT = savedLimit;
   }
 });
 

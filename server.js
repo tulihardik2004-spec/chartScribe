@@ -7,6 +7,8 @@
      PORT             optional, default 8080 (when set, as on hosting platforms, HOST defaults to 0.0.0.0)
      HOST             optional, default 127.0.0.1 (or 0.0.0.0 when PORT is set)
      AI_RATE_LIMIT    optional, max AI requests per IP per 10 minutes, default 30 (0 = unlimited)
+     FREE_NOTES_LIMIT optional, free note generations per IP, default 5 (0 = unlimited)
+     TRIAL_STORE      optional, file used to persist trial counts, default .trial-usage.json ("memory" = no file)
 */
 'use strict';
 
@@ -148,6 +150,94 @@ function checkRateLimit(req, res) {
   return true;
 }
 
+/* ---------- demo trial: 5 free notes per visitor IP, enforced server-side so incognito
+   windows or cleared browser storage don't reset it ---------- */
+const TRIAL_DEFAULT_LIMIT = 5;
+const trialUsage = new Map(); // ip -> { used, updatedAt }
+const guideGrants = new Map(); // ip -> guides still allowed for notes already counted
+let trialLoaded = false;
+
+function freeNotesLimit() {
+  const raw = process.env.FREE_NOTES_LIMIT;
+  if (raw === undefined || raw === '') return TRIAL_DEFAULT_LIMIT;
+  const n = parseInt(raw, 10);
+  return isNaN(n) || n < 0 ? TRIAL_DEFAULT_LIMIT : n; // 0 disables the trial limit
+}
+
+function trialStorePath() {
+  return process.env.TRIAL_STORE || path.join(ROOT, '.trial-usage.json');
+}
+
+function loadTrialUsage() {
+  if (trialLoaded) return;
+  trialLoaded = true;
+  const file = trialStorePath();
+  if (file === 'memory') return;
+  try {
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const ips = raw && typeof raw === 'object' && raw.ips ? raw.ips : {};
+    Object.keys(ips).forEach(function (ip) {
+      const rec = ips[ip];
+      const used = typeof rec === 'number' ? rec : (rec && Number(rec.used)) || 0;
+      if (used > 0) trialUsage.set(ip, { used: used, updatedAt: (rec && rec.updatedAt) || Date.now() });
+    });
+  } catch (e) { /* first run or unreadable store: start empty */ }
+}
+
+function saveTrialUsage() {
+  const file = trialStorePath();
+  if (file === 'memory') return;
+  try {
+    const ips = {};
+    for (const [ip, rec] of trialUsage) ips[ip] = rec;
+    const tmp = file + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify({ v: 1, ips: ips }));
+    fs.renameSync(tmp, file);
+  } catch (e) { /* best effort — keep counting in memory */ }
+}
+
+function trialFor(ip) {
+  loadTrialUsage();
+  const limit = freeNotesLimit();
+  const rec = trialUsage.get(ip);
+  const used = rec ? rec.used : 0;
+  return { limit: limit, used: used, remaining: limit ? Math.max(0, limit - used) : 0 };
+}
+
+function trialBlocked(res, info) {
+  sendJson(res, 429, {
+    error: 'Demo trial complete — you have used all ' + info.limit + ' free notes.',
+    code: 'trial-exhausted',
+    trial: info
+  });
+  return false;
+}
+
+/* mode: 'consume' counts one note generation, 'extract' only checks notes remain,
+   'guide' also allows the guide for a note that was already counted. */
+function checkTrial(req, res, mode) {
+  const limit = freeNotesLimit();
+  if (!limit) return true;
+  const ip = clientIp(req);
+  const info = trialFor(ip);
+  if (mode === 'guide') {
+    if (info.used < limit) return true;
+    const grants = guideGrants.get(ip) || 0;
+    if (grants > 0) { guideGrants.set(ip, grants - 1); return true; }
+    return trialBlocked(res, info);
+  }
+  if (info.used >= limit) return trialBlocked(res, info);
+  if (mode === 'extract') return true;
+  trialUsage.set(ip, { used: info.used + 1, updatedAt: Date.now() });
+  guideGrants.set(ip, (guideGrants.get(ip) || 0) + 1);
+  if (trialUsage.size > 20000) {
+    const cutoff = Date.now() - 180 * 24 * 3600 * 1000;
+    for (const [key, rec] of trialUsage) { if (rec.updatedAt < cutoff) trialUsage.delete(key); }
+  }
+  saveTrialUsage();
+  return true;
+}
+
 async function readJsonPayload(req, res, limit) {
   try {
     const parsed = JSON.parse((await readBody(req, limit || DEFAULT_BODY_LIMIT)) || '{}');
@@ -219,6 +309,8 @@ async function handleStructure(req, res) {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) return sendJson(res, 503, { error: NO_KEY_ERROR, code: 'no-key' });
 
+  if (!checkTrial(req, res, 'consume')) return;
+
   const model = (process.env.GEMINI_MODEL || Gemini.DEFAULT_MODEL).trim();
   try {
     const result = await Gemini.structure({
@@ -242,6 +334,8 @@ async function handleGuide(req, res) {
 
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) return sendJson(res, 503, { error: NO_KEY_ERROR, code: 'no-key' });
+
+  if (!checkTrial(req, res, 'guide')) return;
 
   const model = (process.env.GEMINI_MODEL || Gemini.DEFAULT_MODEL).trim();
   try {
@@ -291,6 +385,7 @@ async function handleExtract(req, res) {
 
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) return sendJson(res, 503, { error: NO_KEY_ERROR, code: 'no-key' });
+  if (!checkTrial(req, res, 'extract')) return;
   const model = (process.env.GEMINI_MODEL || Gemini.DEFAULT_MODEL).trim();
   try {
     const result = await Gemini.extract({
@@ -343,6 +438,9 @@ function createServer() {
         aiConfigured: !!key,
         model: key ? (process.env.GEMINI_MODEL || Gemini.DEFAULT_MODEL).trim() : ''
       });
+    }
+    if (req.method === 'GET' && pathname === '/api/trial') {
+      return sendJson(res, 200, trialFor(clientIp(req)));
     }
     if (req.method === 'POST' && AI_ENDPOINTS.has(pathname)) {
       if (!checkRateLimit(req, res)) return;

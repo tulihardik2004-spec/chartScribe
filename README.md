@@ -47,7 +47,7 @@ When people open ChartCadet through `server.js` (http/https), the app runs in **
 - **No patient names anywhere.** The name field is gone for everyone; the identifier filter and de-identified letter headers apply in both demo and local modes.
 - **Attachments stay in memory** for the current note only and are not saved.
 - **The Gemini key is protected** by a per-IP rate limit of 30 AI requests per 10 minutes (`AI_RATE_LIMIT`, `0` disables it) and by never leaving the server.
-- **Demo trial — 5 free notes, no payment:** each visitor gets 5 note generations tracked in their browser's `localStorage` (the header badge counts down; the 5th note's guide is still built). After that the Generate button is disabled, the notes box stops accepting generations and the guide can't be refreshed, with a clear "demo trial complete" notice — there is no Upgrade button or pricing/checkout of any kind. Saved notes stay available in History. The limit is not enforced server-side — anyone can clear site data to reset it. Real monetization later needs accounts and server-side usage tracking.
+- **Demo trial — 5 free notes, no payment:** each visitor gets 5 note generations. When served by `server.js`, the count is tracked **server-side per visitor IP** and persisted to `.trial-usage.json` next to `server.js`, so incognito windows, clearing site data or switching browsers on the same network do **not** reset it. The header badge counts down (the 5th note's guide is still built). After that the Generate button is disabled, the notes box stops accepting generations, the guide can't be refreshed, attachments are refused and the AI endpoints return `429 trial-exhausted` with a clear "demo trial complete" notice — there is no Upgrade button or pricing/checkout of any kind. Saved notes stay available in History. `FREE_NOTES_LIMIT` changes the number (`0` disables the limit); `file://` use without the server falls back to `localStorage`. Notes: visitors sharing one public IP (e.g. campus Wi-Fi) share the 5-note pool, and on hosts with an ephemeral disk (Render free) the count resets on redeploy — real monetization later needs accounts and a database-backed counter.
 
 ### Ways to send it to testers
 
@@ -73,8 +73,8 @@ When people open ChartCadet through `server.js` (http/https), the app runs in **
 | Identifier filter (names, IDs, DOB, phone, email, address) + legacy-history cleanup | `privacy.js`, `app.js`, `server.js` |
 | UI: generation, tabs, formatted copy, print preview / PDF, HTML export, history drawer, AI settings | `app.js`, `index.html`, `styles.css` |
 | Interface language selector: English + Romanian UI, document headings and messages | `i18n.js`, `app.js`, `index.html` |
-| Optional local server + Gemini proxy (`/api/structure`, `/api/guide`, `/api/extract`), demo-mode lock, per-IP rate limit and security headers | `server.js` |
-| Demo trial: 5 free notes, then generation stops (no payment/upgrade) | `app.js` |
+| Optional local server + Gemini proxy (`/api/structure`, `/api/guide`, `/api/extract`), demo-mode lock, per-IP rate limit, server-side trial counter and security headers | `server.js` |
+| Demo trial: 5 free notes, then generation stops (no payment/upgrade) | `app.js`, `server.js` |
 | Deploy files (`Dockerfile`, `.dockerignore`, `render.yaml`) | repo root |
 | Tests (no key or network needed) | `npm test` → 10 parser, 6 privacy, 6 PDF, 24 Gemini, 11 server, 6 i18n |
 
@@ -138,6 +138,6 @@ The guide is generated in the background right after the SOAP note (so the note 
 
 ## Demo vs. real product
 
-- **Demo:** 5 free notes per browser, then generation stops with a "trial complete" notice; there is no payment flow. History is per-browser and private to each visitor; outputs are editable and should always be reviewed.
+- **Demo:** 5 free notes per visitor, enforced server-side per IP, then generation stops with a "trial complete" notice; there is no payment flow. History is per-browser and private to each visitor; outputs are editable and should always be reviewed.
 - **To make it a sellable product:** add real payments (e.g. Stripe), pricing/upgrade UI, user accounts with login and encrypted cloud sync for history across devices, server-side trial/usage limits tied to accounts, clinic letterhead/doctor details, audit logs, and a signed data-processing agreement with your AI provider before handling real records.
 - **Before handling identifiable patient data:** de-identification is the intended mode of use. If you ever want to support real patient records, you need a formal risk assessment, a signed business-associate/data-processing agreement with your AI host, encryption at rest and in transit, access controls, audit trails, retention/deletion policies, breach procedures, and legal review for your jurisdiction (HIPAA/GDPR/medical-device rules). The identifier filter is a safety net, not a guarantee.
