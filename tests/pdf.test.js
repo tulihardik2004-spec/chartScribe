@@ -153,6 +153,21 @@ test('every page carries the brand header, draft tag and footer text', () => {
   });
 });
 
+test('an optional "For <name>" label is printed in the header of every page', () => {
+  const bytes = pdf.build({ parts: GOOD_PARTS, title: 'T', footer: 'f', forName: 'Andrei' });
+  const streams = pageStreams(Buffer.from(bytes).toString('latin1'));
+  assert.strictEqual(streams.length, GOOD_PARTS.length);
+  streams.forEach(function (s, i) {
+    assert(s.includes('(FOR ANDREI \u00B7 DE-IDENTIFIED DRAFT) Tj'), 'personal tag on page ' + (i + 1));
+  });
+  const plain = render(GOOD_PARTS);
+  assert(!pageStreams(plain.text).join('').includes('FOR '), 'no personal tag when no name is set');
+  const folded = pdf.build({ parts: GOOD_PARTS, forName: '\u0218tefan' });
+  const s2 = pageStreams(Buffer.from(folded).toString('latin1'))[0];
+  assert(s2.includes('(FOR STEFAN \u00B7 DE-IDENTIFIED DRAFT) Tj'), 'diacritics fold to WinAnsi-safe letters');
+  assert.strictEqual(pdf.pageCount({ parts: GOOD_PARTS, forName: 'Andrei' }), GOOD_PARTS.length);
+});
+
 test('long text wraps without overflowing the page and continues across pages', () => {
   const longPara = new Array(1201).join('word ');
   const parts = [{ title: 'Long note', meta: ['Patient: 40 years, female'], blocks: [{ t: 'p', runs: [{ text: longPara }] }] }];

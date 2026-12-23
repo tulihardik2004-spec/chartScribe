@@ -15,3 +15,9 @@ services:
         value: gemini-3.5-flash-lite
       - key: AI_RATE_LIMIT
         value: "30"
+      # Optional — paid access codes (Supabase). Leave empty and codes stay switched off.
+      # Paste these two in the Render dashboard, never in Git.
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false

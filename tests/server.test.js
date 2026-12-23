@@ -48,6 +48,80 @@ const mockGemini = http.createServer(function (req, res) {
   });
 });
 
+/* Tiny in-memory PostgREST stand-in for the access-code feature (codes, devices, notes, daily). */
+let lastSupabase = null;
+const sbState = {
+  codes: [
+    { code: 'CADET-EXPIRED-1', label: 'Old', expires_on: '2020-01-01', monthly_limit: 50, used: 0, used_period: '', active: true },
+    { code: 'CADET-OFF-00001', label: 'Off', expires_on: '2099-12-31', monthly_limit: 50, used: 0, used_period: '', active: false }
+  ],
+  devices: [], notes: [], daily: [], fail: false
+};
+const mockSupabase = http.createServer(function (req, res) {
+  let body = '';
+  req.on('data', function (c) { body += c; });
+  req.on('end', function () {
+    const u = new URL(req.url, 'http://mock');
+    const table = u.pathname.replace(/^\/rest\/v1\//, '');
+    let parsedBody = null;
+    try { parsedBody = body ? JSON.parse(body) : null; } catch (e) { parsedBody = null; }
+    lastSupabase = { method: req.method, path: table, headers: req.headers, body: parsedBody };
+    const reply = function (code, obj) {
+      res.writeHead(code, { 'Content-Type': 'application/json' });
+      res.end(obj === undefined ? '' : JSON.stringify(obj));
+    };
+    if (sbState.fail) { reply(500, { message: 'simulated outage' }); return; }
+    const arr = sbState[table];
+    if (!arr) { reply(404, { message: 'unknown table ' + table }); return; }
+    const filters = [];
+    let limit = null, order = null;
+    u.searchParams.forEach(function (v, k) {
+      if (k === 'select') return;
+      if (k === 'limit') { limit = parseInt(v, 10); return; }
+      if (k === 'order') { order = v; return; }
+      if (v.indexOf('eq.') === 0) filters.push([k, v.slice(3)]);
+    });
+    const match = function (row) { return filters.every(function (f) { return String(row[f[0]]) === f[1]; }); };
+    if (req.method === 'GET') {
+      let rows = arr.filter(match);
+      if (order) {
+        const parts = order.split('.');
+        const col = parts[0], dir = parts[1] === 'desc' ? -1 : 1;
+        rows = rows.slice().sort(function (a, b) { return String(a[col] || '').localeCompare(String(b[col] || '')) * dir; });
+      }
+      if (limit) rows = rows.slice(0, limit);
+      reply(200, rows.map(function (r) { return JSON.parse(JSON.stringify(r)); }));
+      return;
+    }
+    if (req.method === 'POST') {
+      const rowsIn = Array.isArray(parsedBody) ? parsedBody : [parsedBody];
+      rowsIn.forEach(function (row) {
+        let idx = -1;
+        if (table === 'devices') idx = arr.findIndex(function (r) { return r.code === row.code && r.device_id === row.device_id; });
+        else if (table === 'notes') idx = arr.findIndex(function (r) { return r.id === row.id; });
+        else if (table === 'daily') idx = arr.findIndex(function (r) { return r.day === row.day; });
+        else idx = arr.findIndex(function (r) { return r.code === row.code; });
+        const now = new Date().toISOString();
+        if (idx >= 0) arr[idx] = Object.assign({}, arr[idx], row);
+        else arr.push(Object.assign({ first_seen: now, last_seen: now }, row));
+      });
+      reply(201, undefined);
+      return;
+    }
+    if (req.method === 'PATCH') {
+      arr.forEach(function (row, i) { if (match(row)) arr[i] = Object.assign({}, row, parsedBody); });
+      reply(204, undefined);
+      return;
+    }
+    if (req.method === 'DELETE') {
+      for (let i = arr.length - 1; i >= 0; i--) if (match(arr[i])) arr.splice(i, 1);
+      reply(204, undefined);
+      return;
+    }
+    reply(405, { message: 'method not allowed' });
+  });
+});
+
 function listen(server) {
   return new Promise(function (resolve) { server.listen(0, '127.0.0.1', function () { resolve(server.address().port); }); });
 }
@@ -417,9 +491,264 @@ test('unknown API routes and methods behave sanely', async () => {
   assert.strictEqual(res.status, 405);
 });
 
+test('access codes: /api/trial reports the code plan and registers at most 2 devices', async () => {
+  sbState.codes.push({ code: 'CADET-DEV-00001', label: 'Payer', expires_on: '2099-12-31', monthly_limit: 100, used: 0, used_period: '', active: true });
+
+  let r = await fetch(base + '/api/trial?code=cadet-dev-00001&device=dev-1');
+  assert.strictEqual(r.status, 200);
+  let d = await r.json();
+  assert.strictEqual(d.plan, 'code');
+  assert.strictEqual(d.unlimited, true);
+  assert.strictEqual(d.label, 'Payer');
+  assert.strictEqual(d.limit, 100);
+  assert.strictEqual(d.used, 0);
+  assert.strictEqual(d.remaining, null);
+  assert.strictEqual(d.expires_on, '2099-12-31');
+  assert.strictEqual(lastSupabase.headers.apikey, 'test-service-key');
+  assert.strictEqual(lastSupabase.headers.authorization, 'Bearer test-service-key');
+  assert(!JSON.stringify(d).includes('test-service-key'), 'the service key never reaches the browser');
+
+  // the second device (sent through headers this time) is accepted
+  r = await fetch(base + '/api/trial', { headers: { 'X-Access-Code': 'CADET-DEV-00001', 'X-Device-Id': 'dev-2' } });
+  assert.strictEqual(r.status, 200);
+  // a third device is turned away
+  r = await fetch(base + '/api/trial?code=CADET-DEV-00001&device=dev-3');
+  assert.strictEqual(r.status, 403);
+  assert.strictEqual((await r.json()).code, 'device-limit');
+  // the two known devices keep working
+  assert.strictEqual((await fetch(base + '/api/trial?code=CADET-DEV-00001&device=dev-1')).status, 200);
+  assert.strictEqual((await fetch(base + '/api/trial?code=CADET-DEV-00001&device=dev-2')).status, 200);
+
+  // unknown, switched-off and expired codes
+  r = await fetch(base + '/api/trial?code=CADET-NOPE-9999');
+  assert.strictEqual(r.status, 403);
+  assert.strictEqual((await r.json()).code, 'code-invalid');
+  r = await fetch(base + '/api/trial?code=CADET-OFF-00001');
+  assert.strictEqual(r.status, 403);
+  assert.strictEqual((await r.json()).code, 'code-invalid');
+  r = await fetch(base + '/api/trial?code=CADET-EXPIRED-1');
+  assert.strictEqual(r.status, 403);
+  assert.strictEqual((await r.json()).code, 'code-expired');
+
+  // without a code the trial endpoint still answers with the per-IP free trial shape
+  r = await fetch(base + '/api/trial', { headers: { 'X-Forwarded-For': '198.51.100.205' } });
+  assert.strictEqual(r.status, 200);
+  d = await r.json();
+  assert.strictEqual(d.plan, undefined);
+  assert.strictEqual(typeof d.used, 'number');
+  assert.strictEqual(typeof d.limit, 'number');
+});
+
+test('access codes: a code bypasses the free trial, counts fair use and stops at the monthly limit', async () => {
+  const savedLimit = process.env.FREE_NOTES_LIMIT;
+  process.env.FREE_NOTES_LIMIT = '1';
+  const month = new Date().toISOString().slice(0, 7);
+  sbState.codes.push({ code: 'CADET-UNL-00001', label: 'Payer 2', expires_on: '2099-12-31', monthly_limit: 2, used: 0, used_period: month, active: true });
+  const IP = '198.51.100.210';
+  const post = (headers) => fetch(base + '/api/structure', {
+    method: 'POST',
+    headers: Object.assign({ 'Content-Type': 'application/json', 'X-Forwarded-For': IP }, headers || {}),
+    body: JSON.stringify({ notes: '34F sore throat 3 days' })
+  });
+  try {
+    // free trial: one note, then blocked for this IP
+    assert.strictEqual((await post()).status, 200);
+    const freeBlocked = await post();
+    assert.strictEqual(freeBlocked.status, 429);
+    assert.strictEqual((await freeBlocked.json()).code, 'trial-exhausted');
+
+    // the same IP with a valid code still generates notes and increments the code's monthly counter
+    const codeH = { 'X-Access-Code': 'CADET-UNL-00001', 'X-Device-Id': 'dev-a' };
+    assert.strictEqual((await post(codeH)).status, 200);
+    let row = sbState.codes.find(c => c.code === 'CADET-UNL-00001');
+    assert.strictEqual(row.used, 1);
+    assert.strictEqual(row.used_period, month);
+    assert.strictEqual((await post(codeH)).status, 200);
+    row = sbState.codes.find(c => c.code === 'CADET-UNL-00001');
+    assert.strictEqual(row.used, 2);
+
+    // monthly fair-use limit reached (2 of 2)
+    const capped = await post(codeH);
+    assert.strictEqual(capped.status, 429);
+    const capBody = await capped.json();
+    assert.strictEqual(capBody.code, 'code-limit');
+    assert(/Monthly fair-use limit/.test(capBody.error));
+
+    // a stale period (last month) starts the counter fresh
+    row.used_period = '2000-01';
+    assert.strictEqual((await post(codeH)).status, 200);
+    row = sbState.codes.find(c => c.code === 'CADET-UNL-00001');
+    assert.strictEqual(row.used, 1);
+    assert.strictEqual(row.used_period, month);
+
+    // expired / unknown codes are refused outright (no silent fallback to the free trial)
+    let r = await post({ 'X-Access-Code': 'CADET-EXPIRED-1' });
+    assert.strictEqual(r.status, 403);
+    assert.strictEqual((await r.json()).code, 'code-expired');
+    r = await post({ 'X-Access-Code': 'CADET-NOPE-9999' });
+    assert.strictEqual(r.status, 403);
+    assert.strictEqual((await r.json()).code, 'code-invalid');
+  } finally {
+    process.env.FREE_NOTES_LIMIT = savedLimit;
+  }
+});
+
+test('access codes: hourly burst limit and global daily capacity cap', async () => {
+  const savedHourly = process.env.CODE_HOURLY;
+  const savedDaily = process.env.DAILY_NOTE_CAP;
+  const post = (code, device, ip) => fetch(base + '/api/structure', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Access-Code': code, 'X-Device-Id': device, 'X-Forwarded-For': ip },
+    body: JSON.stringify({ notes: '34F sore throat 3 days' })
+  });
+  try {
+    process.env.CODE_HOURLY = '2';
+    sbState.codes.push({ code: 'CADET-HOUR-0001', label: 'H', expires_on: '2099-12-31', monthly_limit: 100, used: 0, used_period: '', active: true });
+    assert.strictEqual((await post('CADET-HOUR-0001', 'dev-h', '198.51.100.211')).status, 200);
+    assert.strictEqual((await post('CADET-HOUR-0001', 'dev-h', '198.51.100.211')).status, 200);
+    const r = await post('CADET-HOUR-0001', 'dev-h', '198.51.100.211');
+    assert.strictEqual(r.status, 429);
+    assert.strictEqual((await r.json()).code, 'code-hourly');
+  } finally {
+    process.env.CODE_HOURLY = savedHourly;
+  }
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    let row = sbState.daily.find(d => d.day === today);
+    if (!row) { row = { day: today, notes: 0 }; sbState.daily.push(row); }
+    process.env.DAILY_NOTE_CAP = String(row.notes + 1);
+    sbState.codes.push({ code: 'CADET-DAILY-001', label: 'D', expires_on: '2099-12-31', monthly_limit: 100, used: 0, used_period: '', active: true });
+    assert.strictEqual((await post('CADET-DAILY-001', 'dev-d', '198.51.100.212')).status, 200);
+    const r = await post('CADET-DAILY-001', 'dev-d', '198.51.100.212');
+    assert.strictEqual(r.status, 503);
+    assert.strictEqual((await r.json()).code, 'daily-cap');
+  } finally {
+    process.env.DAILY_NOTE_CAP = savedDaily;
+  }
+});
+
+test('access codes: /api/notes saves, lists, updates and deletes account notes', async () => {
+  sbState.codes.push({ code: 'CADET-NOTE-0001', label: 'N', expires_on: '2099-12-31', monthly_limit: 500, used: 0, used_period: '', active: true });
+  let r = await fetch(base + '/api/notes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'note-1', sections: { S: ['x'] } }) });
+  assert.strictEqual(r.status, 400);
+  assert.strictEqual((await r.json()).code, 'no-code');
+
+  const headers = { 'Content-Type': 'application/json', 'X-Access-Code': 'CADET-NOTE-0001', 'X-Device-Id': 'dev-n' };
+  const payload = {
+    id: 'note-test-0001', savedAt: '2026-12-23T10:00:00.000Z', age: '34', visitType: 'New visit', location: 'Cluj', language: 'English',
+    notes: 'Patient: John Doe, 34F sore throat 3 days. Phone 07700 900123.',
+    demographics: { age: '34', sex: 'female' }, engine: { engine: 'gemini', model: 'gemini-helium' },
+    guide: { differentials: [{ diagnosis: 'Viral pharyngitis' }] },
+    sections: { S: ['• Sore throat 3 days'], O: ['• Temp 38.4'], A: ['• Viral pharyngitis'], P: ['• Paracetamol'] },
+    usage: { input: 1200, output: 480 }
+  };
+  r = await fetch(base + '/api/notes', { method: 'POST', headers, body: JSON.stringify(payload) });
+  assert.strictEqual(r.status, 200);
+  assert.deepStrictEqual(await r.json(), { ok: true, id: 'note-test-0001' });
+  let row = sbState.notes.find(n => n.id === 'note-test-0001');
+  assert.strictEqual(row.code, 'CADET-NOTE-0001');
+  assert(!row.meta.notes.includes('John Doe') && !row.meta.notes.includes('07700'), 'notes are scrubbed before storing');
+  assert(row.meta.notes.includes('[removed]'));
+  assert.strictEqual(row.tokens_in, 1200);
+  assert.strictEqual(row.tokens_out, 480);
+  assert.strictEqual(row.title, 'Viral pharyngitis');
+  assert.strictEqual(row.device_id, 'dev-n');
+  assert.strictEqual(row.meta.location, 'Cluj');
+  assert.strictEqual(lastSupabase.headers.apikey, 'test-service-key');
+
+  // saving the same id again updates it in place
+  r = await fetch(base + '/api/notes', { method: 'POST', headers, body: JSON.stringify(Object.assign({}, payload, { savedAt: '2026-12-23T10:01:00.000Z' })) });
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(sbState.notes.filter(n => n.id === 'note-test-0001').length, 1);
+
+  // a newer note is listed first
+  r = await fetch(base + '/api/notes', { method: 'POST', headers, body: JSON.stringify(Object.assign({}, payload, { id: 'note-test-0002', savedAt: '2026-12-23T11:00:00.000Z' })) });
+  assert.strictEqual(r.status, 200);
+
+  r = await fetch(base + '/api/notes?code=CADET-NOTE-0001&device=dev-n');
+  assert.strictEqual(r.status, 200);
+  const listed = await r.json();
+  assert.deepStrictEqual(listed.notes.map(n => n.id), ['note-test-0002', 'note-test-0001']);
+  const first = listed.notes[1];
+  assert.strictEqual(first.savedOnServer, true);
+  assert.strictEqual(first.age, '34');
+  assert.strictEqual(first.visitType, 'New visit');
+  assert.strictEqual(first.location, 'Cluj');
+  assert.strictEqual(first.savedAt, '2026-12-23T10:01:00.000Z');
+  assert.deepStrictEqual(first.sections.S, ['• Sore throat 3 days']);
+  assert.deepStrictEqual(first.guide, payload.guide);
+  assert(!first.notes.includes('John Doe'));
+  assert.strictEqual(first.tokens_in, undefined, 'internal columns are not sent to the browser');
+
+  // another code cannot delete these notes
+  r = await fetch(base + '/api/notes?id=note-test-0001&code=CADET-DEV-00001', { method: 'DELETE' });
+  assert.strictEqual(r.status, 200);
+  assert.strictEqual(sbState.notes.filter(n => n.id === 'note-test-0001').length, 1);
+
+  // the owner deletes one
+  r = await fetch(base + '/api/notes?id=note-test-0001&code=CADET-NOTE-0001', { method: 'DELETE' });
+  assert.strictEqual(r.status, 200);
+  assert.deepStrictEqual(await r.json(), { ok: true });
+  assert.strictEqual(sbState.notes.filter(n => n.id === 'note-test-0001').length, 0);
+  r = await fetch(base + '/api/notes?code=CADET-NOTE-0001');
+  assert.deepStrictEqual((await r.json()).notes.map(n => n.id), ['note-test-0002']);
+
+  // bad ids and unknown codes are rejected
+  r = await fetch(base + '/api/notes', { method: 'POST', headers, body: JSON.stringify(Object.assign({}, payload, { id: '../bad id' })) });
+  assert.strictEqual(r.status, 400);
+  r = await fetch(base + '/api/notes?code=CADET-NOPE-9999');
+  assert.strictEqual(r.status, 403);
+  assert.strictEqual((await r.json()).code, 'code-invalid');
+});
+
+test('access codes: off (503 code-store) when the store fails or is not configured; free trial is untouched', async () => {
+  sbState.fail = true;
+  try {
+    let r = await fetch(base + '/api/trial?code=CADET-DEV-00001');
+    assert.strictEqual(r.status, 503);
+    assert.strictEqual((await r.json()).code, 'code-store');
+    r = await fetch(base + '/api/structure', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Access-Code': 'CADET-DEV-00001' }, body: JSON.stringify({ notes: '34F sore throat' }) });
+    assert.strictEqual(r.status, 503);
+    assert.strictEqual((await r.json()).code, 'code-store');
+    r = await fetch(base + '/api/notes?code=CADET-DEV-00001');
+    assert.strictEqual(r.status, 503);
+    assert.strictEqual((await r.json()).code, 'code-store');
+  } finally {
+    sbState.fail = false;
+  }
+
+  const savedUrl = process.env.SUPABASE_URL;
+  const savedKey = process.env.SUPABASE_SERVICE_KEY;
+  delete process.env.SUPABASE_URL;
+  delete process.env.SUPABASE_SERVICE_KEY;
+  try {
+    let r = await fetch(base + '/api/trial?code=CADET-DEV-00001');
+    assert.strictEqual(r.status, 503);
+    assert.strictEqual((await r.json()).code, 'code-store');
+    r = await fetch(base + '/api/structure', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Access-Code': 'CADET-DEV-00001', 'X-Forwarded-For': '198.51.100.220' }, body: JSON.stringify({ notes: '34F sore throat' }) });
+    assert.strictEqual(r.status, 503);
+    assert.strictEqual((await r.json()).code, 'code-store');
+
+    // without a code header the site behaves exactly like before
+    r = await fetch(base + '/api/health');
+    assert.deepStrictEqual(await r.json(), { ok: true, aiConfigured: true, model: 'gemini-helium' });
+    r = await fetch(base + '/api/trial', { headers: { 'X-Forwarded-For': '198.51.100.220' } });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(typeof (await r.json()).used, 'number');
+    r = await fetch(base + '/api/structure', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.220' }, body: JSON.stringify({ notes: '34F sore throat' }) });
+    assert.strictEqual(r.status, 200);
+  } finally {
+    process.env.SUPABASE_URL = savedUrl;
+    process.env.SUPABASE_SERVICE_KEY = savedKey;
+  }
+});
+
 (async function run() {
   const mockPort = await listen(mockGemini);
   process.env.GEMINI_API_BASE = 'http://127.0.0.1:' + mockPort + '/v1beta';
+  const sbPort = await listen(mockSupabase);
+  process.env.SUPABASE_URL = 'http://127.0.0.1:' + sbPort;
+  process.env.SUPABASE_SERVICE_KEY = 'test-service-key';
   const { createServer } = require('../server.js');
   const app = createServer();
   const port = await listen(app);
@@ -433,6 +762,7 @@ test('unknown API routes and methods behave sanely', async () => {
 
   app.close();
   mockGemini.close();
+  mockSupabase.close();
   if (failed) { console.log('\n' + failed + ' server test(s) failed.'); process.exit(1); }
   console.log('\nAll ' + CHECKS.length + ' server tests passed.');
 })();

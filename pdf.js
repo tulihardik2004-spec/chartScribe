@@ -183,6 +183,7 @@
     this.page = null;
     this.y = 0;
     this.footerText = opts.footer || 'ChartCadet — de-identified draft. Verify before use.';
+    this.forName = opts.forName || '';
     this.firstPart = true;
     this.newPage();
   }
@@ -196,7 +197,7 @@
     this.op(fmt(M_L) + ' ' + fmt(PAGE_H - 52) + ' 13 13 re f ' + TEAL_BRIGHT.join(' ') + ' rg');
     this.op('1 1 1 rg BT /F2 10 Tf 1 0 0 1 ' + fmt(M_L + 4.2) + ' ' + fmt(PAGE_H - 48.2) + ' Tm (+) Tj ET');
     this.textLine('ChartCadet', M_L + 19, PAGE_H - 48.2, 11, true, INK);
-    var tag = 'DE-IDENTIFIED DRAFT';
+    var tag = (this.forName ? 'FOR ' + toWinAnsi(String(this.forName)).toUpperCase() + ' · ' : '') + 'DE-IDENTIFIED DRAFT';
     this.textLine(tag, PAGE_W - M_R - measure(tag, 7.3, true), PAGE_H - 48.2, 7.3, true, GRAY);
     this.op(fmt(M_L) + ' ' + fmt(PAGE_H - 57) + ' m ' + fmt(PAGE_W - M_R) + ' ' + fmt(PAGE_H - 57) + ' l 1.1 w ' + TEAL_BRIGHT.join(' ') + ' RG S');
     this.y = TOP_Y;
@@ -435,7 +436,7 @@
   function build(opts) {
     opts = opts || {};
     var parts = opts.parts || [];
-    var b = new Builder({ footer: opts.footer });
+    var b = new Builder({ footer: opts.footer, forName: opts.forName });
     parts.forEach(function (p) { b.part(p); });
     if (!parts.length) {
       b.y -= 20;
@@ -449,7 +450,7 @@
   return {
     build: build,
     pageCount: function (opts) {
-      var b = new Builder({ footer: (opts || {}).footer });
+      var b = new Builder({ footer: (opts || {}).footer, forName: (opts || {}).forName });
       ((opts || {}).parts || []).forEach(function (p) { b.part(p); });
       b.finish();
       return b.pages.length;

@@ -7,7 +7,10 @@
   var PRIV = window.ChartPrivacy || null;
   var I18N = window.ChartI18n || null;
   var FREE_LIMIT = 5;
-  var KEYS = { history: 'chartcadet.history.v1', uses: 'chartcadet.uses.v1', ai: 'chartcadet.ai.v1' };
+  var KEYS = {
+    history: 'chartcadet.history.v1', uses: 'chartcadet.uses.v1', ai: 'chartcadet.ai.v1',
+    code: 'chartcadet.code.v1', device: 'chartcadet.device.v1'
+  };
 
   // Interface string lookup (English source → current UI language, with {placeholder} interpolation).
   function t(text, vars) {
@@ -19,12 +22,13 @@
 
   var state = {
     parsed: null, demographics: { age: '', sex: '' }, date: new Date(), currentId: null, activeTab: 'soap', engine: null,
-    guide: null, guideLoading: false, guideError: '', attachments: []
+    guide: null, guideLoading: false, guideError: '', attachments: [], usage: null
   };
   var toastTimer = null;
   var busy = false;
   var serverInfo = null;
   var serverTrial = null;
+  var serverPlan = null;
   var guideSeq = 0;
   var printSeq = 0;
 
@@ -190,52 +194,132 @@
     if (guideTab) renderGuide();
   }
 
+  /* ---------- access codes: unlimited notes + account-saved notes for people given a code ---------- */
+
+  // Both are raw strings (not JSON) because gemini.js reads them directly when calling the server.
+  function getCode() {
+    try { return (localStorage.getItem(KEYS.code) || '').trim().toUpperCase(); } catch (e) { return ''; }
+  }
+  function setCode(code) {
+    try {
+      if (code) localStorage.setItem(KEYS.code, code);
+      else localStorage.removeItem(KEYS.code);
+    } catch (e) { /* storage may be unavailable */ }
+  }
+  function deviceId() {
+    var id = '';
+    try { id = localStorage.getItem(KEYS.device) || ''; } catch (e) {}
+    if (!id) {
+      id = (window.crypto && typeof crypto.randomUUID === 'function') ? crypto.randomUUID() : newId() + '-' + newId();
+      try { localStorage.setItem(KEYS.device, id); } catch (e) {}
+    }
+    return id;
+  }
+  function planActive() { return !!(serverPlan && serverPlan.plan === 'code' && !serverPlan.blocked); }
+  function planBlocked() { return !!(serverPlan && serverPlan.plan === 'code' && serverPlan.blocked); }
+  function planMessage() { return t((serverPlan && serverPlan.message) || 'Access codes are not available right now — try again in a minute.'); }
+  /* The personal label set on the code (e.g. "Andrei") is printed on PDFs and print previews. */
+  function planForName() {
+    if (!planActive()) return '';
+    return String(serverPlan.label || '').trim().slice(0, 32);
+  }
+
+  var PLAN_ERRORS = ['code-invalid', 'code-expired', 'code-limit', 'code-hourly', 'device-limit', 'daily-cap', 'code-store'];
+  function isPlanError(err) { return !!(err && PLAN_ERRORS.indexOf(err.code) >= 0); }
+
   /* ---------- demo trial: 5 free notes, no paid plan ---------- */
 
   // When served by server.js the count comes from the server (per visitor IP), so incognito
   // windows and cleared browser storage don't reset it. file:// keeps using localStorage.
   function trialUsed() {
+    if (planActive()) return 0;
     if (serverTrial) return serverTrial.used || 0;
     return load(KEYS.uses, 0);
   }
 
   function refreshTrial() {
     if (!/^https?:$/.test(location.protocol) || typeof fetch !== 'function') return Promise.resolve();
-    return fetch('/api/trial', { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+    var code = getCode();
+    var url = code
+      ? '/api/trial?code=' + encodeURIComponent(code) + '&device=' + encodeURIComponent(deviceId())
+      : '/api/trial';
+    return fetch(url, { cache: 'no-store' }).then(function (r) {
+      return r.json().catch(function () { return null; }).then(function (d) { return { ok: r.ok, d: d }; });
+    }).then(function (x) {
+      var d = x && x.d;
+      if (x.ok && d && d.plan === 'code') {
+        serverPlan = d;
+        serverTrial = null;
+        updateTrialUi();
+        return;
+      }
+      if (code && d && (d.code === 'code-expired' || d.code === 'device-limit')) {
+        serverPlan = { plan: 'code', blocked: true, code: d.code, message: d.error || '' };
+        serverTrial = null;
+        updateTrialUi();
+        return;
+      }
+      if (code && d && d.code === 'code-invalid') setCode('');
+      serverPlan = null;
       if (d && typeof d.used === 'number' && d.limit) {
         FREE_LIMIT = d.limit;
         serverTrial = { limit: d.limit, used: d.used, remaining: d.remaining };
-        updateTrialUi();
       }
+      updateTrialUi();
     }).catch(function () {});
   }
 
   function trialUsedUp() {
+    if (planActive()) return false;
+    if (planBlocked()) return true;
     return trialUsed() >= FREE_LIMIT;
   }
 
   function idleGenerateLabel() {
+    if (planBlocked()) return serverPlan.code === 'code-expired' ? t('Code expired') : t('Code not active');
     return trialUsedUp()
       ? t('Demo trial complete')
       : t('Generate notes <span class="kbd">Ctrl + Enter</span>');
   }
 
   function updateTrialUi() {
+    var badge = $('trialBadge');
+    var note = $('trialNote');
+    var btn = $('generateBtn');
+    if (planBlocked()) {
+      badge.textContent = serverPlan.code === 'code-expired' ? t('Code expired') : t('Code not active');
+      badge.classList.remove('unlimited');
+      badge.classList.add('used-up');
+      badge.title = '';
+      if (note) { note.classList.remove('hidden'); note.textContent = planMessage(); }
+      if (btn && !busy) { btn.disabled = true; btn.innerHTML = idleGenerateLabel(); }
+      return;
+    }
+    if (planActive()) {
+      badge.textContent = t('Unlimited notes');
+      badge.classList.remove('used-up');
+      badge.classList.add('unlimited');
+      badge.title = (serverPlan.label ? serverPlan.label + ' · ' : '') +
+        t('{used} of {limit} notes used this month', { used: serverPlan.used || 0, limit: serverPlan.limit || 0 }) +
+        (serverPlan.expires_on ? ' · ' + t('Code valid until {date}', { date: serverPlan.expires_on }) : '');
+      if (note) { note.classList.add('hidden'); note.textContent = ''; }
+      if (btn && !busy) { btn.disabled = false; btn.innerHTML = idleGenerateLabel(); }
+      return;
+    }
     var uses = trialUsed();
     var left = Math.max(0, FREE_LIMIT - uses);
-    var badge = $('trialBadge');
     badge.textContent = left === 0
       ? t('Free trial used up')
       : (left === 1 ? t('{n} free note left', { n: left }) : t('{n} free notes left', { n: left }));
     badge.classList.toggle('used-up', left === 0);
-    var note = $('trialNote');
+    badge.classList.remove('unlimited');
+    badge.title = '';
     if (note) {
       note.classList.toggle('hidden', left > 0);
       note.textContent = left === 0
         ? t('You have used all {n} free notes in this demo trial. New notes are turned off, but your saved notes stay in History.', { n: FREE_LIMIT })
         : '';
     }
-    var btn = $('generateBtn');
     if (btn && !busy) {
       btn.disabled = left === 0;
       btn.innerHTML = idleGenerateLabel();
@@ -595,11 +679,12 @@
     if (!raw && !pending) { toast(t('Type some rough notes first, or attach an image or file')); $('notesInput').focus(); return; }
 
     // Demo trial: stop accepting notes after the 5 free tries (no paid plan).
-    var uses = trialUsed();
-    if (uses >= FREE_LIMIT) {
-      toast(t('You have used all {n} free notes — this demo trial is complete.', { n: FREE_LIMIT }), 6000);
+    if (trialUsedUp()) {
+      if (planBlocked()) toast(planMessage(), 7000);
+      else toast(t('You have used all {n} free notes — this demo trial is complete.', { n: FREE_LIMIT }), 6000);
       return;
     }
+    var uses = trialUsed();
 
     var engine = resolveEngine();
     if (pending && !engine) {
@@ -643,6 +728,11 @@
             toast(t('You have used all {n} free notes — this demo trial is complete.', { n: FREE_LIMIT }), 6000);
             return;
           }
+          if (isPlanError(err)) {
+            refreshTrial();
+            toast(t(err.message || 'Access codes are not available right now — try again in a minute.'), 7000);
+            return;
+          }
           attachFailed = true;
           aiError = (err && err.message) || t('Could not read the attachment.');
           if (!raw) {
@@ -670,6 +760,11 @@
             toast(t('You have used all {n} free notes — this demo trial is complete.', { n: FREE_LIMIT }), 6000);
             return;
           }
+          if (isPlanError(err)) {
+            refreshTrial();
+            toast(t(err.message || 'Access codes are not available right now — try again in a minute.'), 7000);
+            return;
+          }
           aiError = (err && err.message) || t('Gemini request failed.');
           parsed = null;
           fellBack = true;
@@ -684,16 +779,21 @@
       if (parsed.isEmpty) { toast(aiError || t('Could not find clinical content in those notes'), 6000); return; }
     }
 
-    // Count one note against the demo trial (5 notes total).
-    if (serverTrial) serverTrial = { limit: FREE_LIMIT, used: Math.min(FREE_LIMIT, uses + 1), remaining: Math.max(0, FREE_LIMIT - uses - 1) };
-    else save(KEYS.uses, uses + 1);
-    updateTrialUi();
-    refreshTrial();
+    // Count one note against the demo trial (5 notes total), or refresh the fair-use counter for a code.
+    if (planActive()) {
+      refreshTrial();
+    } else {
+      if (serverTrial) serverTrial = { limit: FREE_LIMIT, used: Math.min(FREE_LIMIT, uses + 1), remaining: Math.max(0, FREE_LIMIT - uses - 1) };
+      else save(KEYS.uses, uses + 1);
+      updateTrialUi();
+      refreshTrial();
+    }
 
     // If the age field was blank, fill it from the notes ("34F ...").
     if (!$('patientAge').value && parsed.demographics && parsed.demographics.age) $('patientAge').value = parsed.demographics.age;
 
     state.parsed = parsed;
+    state.usage = parsed.usage || null;
     state.demographics = parsed.demographics || { age: '', sex: '' };
     state.date = new Date();
     state.currentId = null;
@@ -704,6 +804,7 @@
     if (engine && !fellBack) state.engine = { engine: 'gemini', model: parsed.model || engine.model, mode: engine.mode };
     else state.engine = { engine: 'rules', fellBack: fellBack };
     renderOutput();
+    if (planActive()) autoSaveToAccount();
     if (engine && !fellBack) loadGuide(true);
 
     if (fellBack) toast(t('Gemini failed, so built-in rules were used. {err}', { err: aiError }), 7000);
@@ -956,7 +1057,8 @@
     if (!raw) { toast(t('Type some rough notes first')); return; }
     // The guide for a freshly generated note is always allowed; manual builds stop once the 5 free tries are used.
     if (!fromGenerate && trialUsedUp()) {
-      toast(t('You have used all {n} free notes — this demo trial is complete.', { n: FREE_LIMIT }), 6000);
+      if (planBlocked()) toast(planMessage(), 7000);
+      else toast(t('You have used all {n} free notes — this demo trial is complete.', { n: FREE_LIMIT }), 6000);
       return;
     }
     var engine = resolveEngine();
@@ -981,11 +1083,19 @@
       state.guide = g;
       state.guideLoading = false;
       state.guideError = '';
+      state.usage = g.usage || state.usage;
       renderGuide();
+      if (planActive() && state.parsed) autoSaveToAccount();
       toast(t('Clinical guide ready — differentials, questions, signs & workup'));
     } catch (err) {
       if (seq !== guideSeq) return;
       state.guideLoading = false;
+      if (isPlanError(err)) {
+        refreshTrial();
+        renderGuide();
+        toast(t(err.message || 'Access codes are not available right now — try again in a minute.'), 7000);
+        return;
+      }
       state.guideError = (err && err.message) || t('Gemini request failed.');
       renderGuide();
       if (isGuideTab(state.activeTab)) toast(t('Could not build the guide: {err}', { err: state.guideError }), 6000);
@@ -1130,7 +1240,8 @@
     var body = buildDocBody(scope);
     if (!body) return '';
     return '<article class="doc">' +
-      '<header class="doc-head"><div class="doc-brand"><span class="doc-mark">+</span> Chart<b>Cadet</b></div><div class="doc-tag">' + t('De-identified draft') + '</div></header>' +
+      '<header class="doc-head"><div class="doc-brand"><span class="doc-mark">+</span> Chart<b>Cadet</b></div><div class="doc-tag">' +
+      escapeHtml(t('De-identified draft') + (planForName() ? ' · ' + t('For {name}', { name: planForName() }) : '')) + '</div></header>' +
       body +
       '<footer class="doc-foot">' + escapeHtml(t(DOC_FOOT)) + '</footer></article>';
   }
@@ -1233,6 +1344,7 @@
     var bytes = window.ChartPdf.build({
       parts: parts,
       footer: t(DOC_FOOT),
+      forName: planForName(),
       title: 'ChartCadet — ' + (scope === 'tab' ? activeTabTitle() : t('Full Chart'))
     });
     var blob = new Blob([bytes], { type: 'application/pdf' });
@@ -1453,6 +1565,7 @@
     renderHistory();
     $('drawerBackdrop').classList.remove('hidden');
     $('historyDrawer').classList.remove('hidden');
+    if (getCode()) refreshHistoryFromServer();
   }
   function closeDrawer() {
     $('drawerBackdrop').classList.add('hidden');
@@ -1484,6 +1597,7 @@
     state.date = new Date(rec.savedAt);
     state.currentId = rec.id;
     state.engine = rec.engine || null;
+    state.usage = rec.usage || null;
     guideSeq++;
     state.guide = rec.guide || null;
     state.guideLoading = false;
@@ -1505,11 +1619,17 @@
     if (state.currentId === id) state.currentId = null;
     updateHistoryCount();
     renderHistory();
+    var code = getCode();
+    if (code && typeof fetch === 'function' && /^https?:$/.test(location.protocol)) {
+      fetch('/api/notes?id=' + encodeURIComponent(id) + '&code=' + encodeURIComponent(code), {
+        method: 'DELETE',
+        headers: { 'X-Device-Id': deviceId() }
+      }).catch(function () {});
+    }
     toast(t('Note deleted'));
   }
 
-  function saveToHistory() {
-    if (!state.parsed) return;
+  function buildRecord() {
     scrubNotesField();
     var rawSections = currentSections();
     var sections = { S: [], O: [], A: [], P: [] };
@@ -1517,10 +1637,8 @@
       sections[k] = rawSections[k].map(function (x) { return scrubText(x).text; });
     });
     var hasContent = sections.S.length || sections.O.length || sections.A.length || sections.P.length;
-    if (!hasContent) { toast(t('Nothing to save yet')); return; }
-
-    var history = getHistory();
-    var rec = {
+    if (!hasContent) return null;
+    return {
       id: state.currentId || newId(),
       savedAt: new Date().toISOString(),
       age: $('patientAge').value.trim(),
@@ -1531,8 +1649,13 @@
       demographics: state.demographics,
       engine: state.engine || null,
       guide: state.guide || null,
-      sections: sections
+      sections: sections,
+      usage: state.usage || null
     };
+  }
+
+  function upsertLocalHistory(rec) {
+    var history = getHistory();
     var idx = -1;
     for (var i = 0; i < history.length; i++) if (history[i].id === rec.id) { idx = i; break; }
     if (idx >= 0) history[idx] = rec; else history.unshift(rec);
@@ -1540,7 +1663,54 @@
     state.currentId = rec.id;
     updateHistoryCount();
     renderHistory();
+    return idx;
+  }
+
+  /* Code holders: notes are kept on the server too, so they survive a cleared browser or a new device. */
+  function pushNoteToServer(rec) {
+    var code = getCode();
+    if (!code || !rec || typeof fetch !== 'function' || !/^https?:$/.test(location.protocol)) return;
+    fetch('/api/notes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Access-Code': code, 'X-Device-Id': deviceId() },
+      body: JSON.stringify(rec)
+    }).catch(function () {});
+  }
+
+  function autoSaveToAccount() {
+    if (!planActive() || !state.parsed) return;
+    var rec = buildRecord();
+    if (!rec) return;
+    upsertLocalHistory(rec);
+    pushNoteToServer(rec);
+  }
+
+  function refreshHistoryFromServer() {
+    var code = getCode();
+    if (!code || typeof fetch !== 'function' || !/^https?:$/.test(location.protocol)) return Promise.resolve();
+    return fetch('/api/notes?code=' + encodeURIComponent(code) + '&device=' + encodeURIComponent(deviceId()), { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d || !Array.isArray(d.notes)) return;
+        var serverNotes = d.notes;
+        var ids = {};
+        serverNotes.forEach(function (n) { if (n && n.id) ids[n.id] = true; });
+        var localOnly = getHistory().filter(function (n) { return n && n.id && !ids[n.id]; });
+        var merged = serverNotes.concat(localOnly);
+        merged.sort(function (a, b) { return String(b.savedAt || '').localeCompare(String(a.savedAt || '')); });
+        save(KEYS.history, merged);
+        updateHistoryCount();
+        renderHistory();
+      }).catch(function () {});
+  }
+
+  function saveToHistory() {
+    if (!state.parsed) return;
+    var rec = buildRecord();
+    if (!rec) { toast(t('Nothing to save yet')); return; }
+    var idx = upsertLocalHistory(rec);
     toast(idx >= 0 ? t('Note updated in history') : t('Saved to history'));
+    if (getCode()) pushNoteToServer(rec);
   }
 
   /* ---------- examples ---------- */
@@ -1607,6 +1777,57 @@
     if ($('guideBody')) renderGuide();
     if (lastPrivacyCount !== null) showPrivacyNote(lastPrivacyCount);
     if (state.parsed) updateLetters();
+  }
+
+  /* ---------- "Have a code?" row ---------- */
+
+  function showCodeMsg(msg) {
+    var el = $('codeMsg');
+    if (el) el.textContent = msg || '';
+  }
+
+  function toggleCodeRow(show) {
+    var row = $('codeRow');
+    if (!row) return;
+    var on = show === undefined ? row.classList.contains('hidden') : show;
+    row.classList.toggle('hidden', !on);
+    if (on) {
+      var inp = $('codeInput');
+      if (inp) { inp.value = getCode(); inp.focus(); }
+      showCodeMsg('');
+    }
+  }
+
+  function applyCodeFromInput() {
+    var inp = $('codeInput');
+    var code = String((inp && inp.value) || '').trim().toUpperCase().replace(/\s+/g, '');
+    if (!code) { showCodeMsg(t('Type the code you were given.')); if (inp) inp.focus(); return Promise.resolve(); }
+    var btn = $('codeApply');
+    if (btn) btn.disabled = true;
+    showCodeMsg(t('Checking…'));
+    var url = '/api/trial?code=' + encodeURIComponent(code) + '&device=' + encodeURIComponent(deviceId());
+    return fetch(url, { cache: 'no-store' }).then(function (r) {
+      return r.json().catch(function () { return null; }).then(function (d) { return { ok: r.ok, d: d }; });
+    }).then(function (x) {
+      if (btn) btn.disabled = false;
+      var d = (x && x.d) || {};
+      if (x.ok && d.plan === 'code') {
+        setCode(code);
+        serverPlan = d;
+        serverTrial = null;
+        toggleCodeRow(false);
+        if (inp) inp.value = '';
+        showCodeMsg('');
+        updateTrialUi();
+        toast(t('Unlimited notes on — saved to your account'), 4500);
+        refreshHistoryFromServer();
+        return;
+      }
+      showCodeMsg(t(d.error || 'That code is not valid. Check it for typos, or message me.'));
+    }).catch(function () {
+      if (btn) btn.disabled = false;
+      showCodeMsg(t('Access codes are not available right now — try again in a minute.'));
+    });
   }
 
   /* ---------- event wiring ---------- */
@@ -1711,7 +1932,7 @@
     });
 
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') { closePrintModal(); closeCopyModal(); closeDrawer(); closeAiModal(); }
+      if (e.key === 'Escape') { closePrintModal(); closeCopyModal(); closeDrawer(); closeAiModal(); toggleCodeRow(false); }
     });
 
     // Attachments: picker, drag & drop, clipboard paste, remove
@@ -1775,6 +1996,13 @@
       if (t && t.getAttribute && t.getAttribute('data-open-ai') !== null) openAiModal();
     });
 
+    if ($('codeBtn')) {
+      $('codeBtn').addEventListener('click', function () { toggleCodeRow(); });
+      $('codeApply').addEventListener('click', applyCodeFromInput);
+      $('codeCancel').addEventListener('click', function () { toggleCodeRow(false); showCodeMsg(''); });
+      $('codeInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); applyCodeFromInput(); } });
+    }
+
     var overHttp = location.protocol === 'http:' || location.protocol === 'https:';
     if (!overHttp) serverProbeDone = true;
     updateAiUi();
@@ -1790,7 +2018,7 @@
     // Drop the old demo "Pro plan" flag so every visitor gets exactly the 5-note demo trial.
     try { localStorage.removeItem('chartcadet.plan.v1'); } catch (e) {}
     updateTrialUi();
-    if (overHttp) refreshTrial();
+    if (overHttp) refreshTrial().then(function () { if (getCode()) refreshHistoryFromServer(); });
     updateHistoryCount();
     renderHistory();
   }

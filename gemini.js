@@ -11,6 +11,30 @@
   var DEFAULT_MODEL = 'gemini-helium';
   var TIMEOUT_MS = 90000;
 
+  /* Token counts (when Gemini reports them) so the server can log the real cost per note. */
+  function usageNumber() {
+    for (var i = 0; i < arguments.length; i++) {
+      if (typeof arguments[i] === 'number' && isFinite(arguments[i])) return arguments[i];
+    }
+    return null;
+  }
+  function usageFrom(data) {
+    if (!data || typeof data !== 'object') return null;
+    var u = data.usage || data.usageMetadata || data.usage_metadata || null;
+    if (!u && Array.isArray(data.steps)) {
+      for (var i = 0; i < data.steps.length; i++) {
+        var s = data.steps[i];
+        var su = s && (s.usage || s.usageMetadata || s.usage_metadata);
+        if (su) { u = su; break; }
+      }
+    }
+    if (!u || typeof u !== 'object') return null;
+    var input = usageNumber(u.input_tokens, u.inputTokens, u.total_input_tokens, u.totalInputTokens, u.prompt_token_count, u.promptTokenCount, u.prompt_tokens);
+    var output = usageNumber(u.output_tokens, u.outputTokens, u.total_output_tokens, u.totalOutputTokens, u.candidates_token_count, u.candidatesTokenCount, u.response_tokens);
+    if (input === null && output === null) return null;
+    return { input: input, output: output };
+  }
+
   /* Latin-script output languages offered in the UI (the built-in PDF font can render these;
      other scripts still print correctly and fall back to ASCII in downloaded PDFs). */
   var LANGUAGES = ['English', 'Deutsch', 'Română', 'Español', 'Français', 'Italiano', 'Português', 'Nederlands', 'Polski', 'Türkçe', 'Čeština', 'Magyar', 'Svenska', 'Dansk', 'Norsk', 'Suomi'];
@@ -508,6 +532,8 @@
 
     var outText = extractText(data);
     if (!outText.trim()) throw GeminiError('Gemini returned an empty response. Try again.', 'bad-response');
+    var u = usageFrom(data);
+    if (typeof opts.onUsage === 'function') opts.onUsage(u);
     return outText;
   }
 
@@ -530,22 +556,30 @@
   async function structure(opts) {
     opts = opts || {};
     var v = validateDirectCall(opts);
+    var usage = null;
     var outText = await callInteractions({
       apiKey: v.apiKey, model: v.model, prompt: buildPrompt(v.notes, opts.meta || {}),
-      schema: SCHEMA, temperature: 0.1, apiBase: opts.apiBase, fetchImpl: v.fetchImpl, timeoutMs: opts.timeoutMs
+      schema: SCHEMA, temperature: 0.1, apiBase: opts.apiBase, fetchImpl: v.fetchImpl, timeoutMs: opts.timeoutMs,
+      onUsage: function (u) { usage = u; }
     });
-    return parseModelOutput(outText, { notes: v.notes, meta: opts.meta, model: v.model });
+    var result = parseModelOutput(outText, { notes: v.notes, meta: opts.meta, model: v.model });
+    result.usage = usage;
+    return result;
   }
 
   /* Clinical reasoning guide: differentials, questions to ask, signs/symptoms to check, initial workup. */
   async function guide(opts) {
     opts = opts || {};
     var v = validateDirectCall(opts);
+    var usage = null;
     var outText = await callInteractions({
       apiKey: v.apiKey, model: v.model, prompt: buildGuidePrompt(v.notes, opts.meta || {}, opts.soap || null),
-      schema: GUIDE_SCHEMA, temperature: 0.2, apiBase: opts.apiBase, fetchImpl: v.fetchImpl, timeoutMs: opts.timeoutMs
+      schema: GUIDE_SCHEMA, temperature: 0.2, apiBase: opts.apiBase, fetchImpl: v.fetchImpl, timeoutMs: opts.timeoutMs,
+      onUsage: function (u) { usage = u; }
     });
-    return parseGuideOutput(outText, { model: v.model });
+    var parsedGuide = parseGuideOutput(outText, { model: v.model });
+    parsedGuide.usage = usage;
+    return parsedGuide;
   }
 
   var EXTRACT_INSTRUCTIONS = [
@@ -597,19 +631,29 @@
       parts.push({ type: isDoc ? 'document' : 'image', data: stripDataUrl(a.data), mime_type: mime });
     });
 
+    var extractUsage = null;
     var outText = await callInteractions({
       apiKey: apiKey, model: model, input: parts, temperature: 0.1,
-      apiBase: opts.apiBase, fetchImpl: fetchImpl, timeoutMs: opts.timeoutMs
+      apiBase: opts.apiBase, fetchImpl: fetchImpl, timeoutMs: opts.timeoutMs,
+      onUsage: function (u) { extractUsage = u; }
     });
     var text = stripFences(outText).trim();
     if (/^NO_CLINICAL_CONTENT\b/.test(text)) {
       throw GeminiError('No clinical notes could be found in that attachment. Try a clearer photo or a different file.', 'empty');
     }
     if (!text) throw GeminiError('Gemini returned an empty transcription. Try again.', 'bad-response');
-    return { text: text, model: model, engine: 'gemini' };
+    return { text: text, model: model, engine: 'gemini', usage: extractUsage };
   }
 
   /* ---------- local server (-proxy) calls ---------- */
+
+  // Both are stored as raw strings by app.js; nothing is sent when no code is active.
+  function accessCode() {
+    try { return (typeof localStorage !== 'undefined' && localStorage.getItem('chartcadet.code.v1')) || ''; } catch (e) { return ''; }
+  }
+  function deviceId() {
+    try { return (typeof localStorage !== 'undefined' && localStorage.getItem('chartcadet.device.v1')) || ''; } catch (e) { return ''; }
+  }
 
   async function postToServer(pathname, payload, opts) {
     opts = opts || {};
@@ -624,7 +668,11 @@
     try {
       res = await fetchImpl(base + pathname, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Access-Code': accessCode(),
+          'X-Device-Id': deviceId()
+        },
         body: JSON.stringify(payload),
         signal: controller ? controller.signal : undefined
       });

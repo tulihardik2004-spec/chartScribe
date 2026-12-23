@@ -35,10 +35,19 @@
         </select>
       </label>
       <span id="trialBadge" class="badge">5 free notes left</span>
+      <button id="codeBtn" class="btn ghost sm" type="button">Have a code?</button>
       <button id="aiBtn" class="btn ghost sm ai-btn" type="button"><span class="dot"></span> AI: Built-in</button>
       <button id="historyBtn" class="btn ghost" type="button">History <span id="historyCount" class="pill">0</span></button>
     </div>
   </header>
+
+  <div id="codeRow" class="code-row hidden">
+    <label class="code-label" for="codeInput">Enter your access code:</label>
+    <input id="codeInput" class="code-input" type="text" placeholder="CADET-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40">
+    <button id="codeApply" class="btn sm primary" type="button">Apply</button>
+    <button id="codeCancel" class="btn ghost sm" type="button">Cancel</button>
+    <span id="codeMsg" class="code-msg" role="status" aria-live="polite"></span>
+  </div>
 
   <main class="layout">
     <!-- INPUT -->

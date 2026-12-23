@@ -213,9 +213,297 @@ function trialBlocked(res, info) {
   return false;
 }
 
+/* ---------- access codes: unlimited notes + server-saved history for people given a code.
+   Codes live in a small Supabase (PostgREST) project; without SUPABASE_URL / SUPABASE_SERVICE_KEY
+   every code feature is simply off and the site behaves exactly like the 5-note demo trial. ---------- */
+
+const CODE_DEFAULT_MONTHLY_LIMIT = 130;
+const CODE_DEFAULT_DEVICES = 2;
+const CODE_DEFAULT_HOURLY = 15;
+const DAILY_DEFAULT_CAP = 300;
+const MAX_NOTE_BYTES = 900000;
+
+function sbEnabled() {
+  return !!(String(process.env.SUPABASE_URL || '').trim() && String(process.env.SUPABASE_SERVICE_KEY || '').trim());
+}
+
+function envPositiveInt(name, dflt) {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return dflt;
+  const n = parseInt(raw, 10);
+  return isNaN(n) || n <= 0 ? dflt : n;
+}
+
+async function sb(path, opts) {
+  opts = opts || {};
+  const base = String(process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+  const key = String(process.env.SUPABASE_SERVICE_KEY || '').trim();
+  const r = await fetch(base + '/rest/v1/' + path, {
+    method: opts.method || 'GET',
+    headers: {
+      apikey: key,
+      Authorization: 'Bearer ' + key,
+      'Content-Type': 'application/json',
+      Prefer: opts.prefer || 'return=representation'
+    },
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
+  });
+  const text = await r.text();
+  if (!r.ok) {
+    const err = new Error('Supabase ' + r.status + ': ' + text.slice(0, 200));
+    err.status = r.status;
+    throw err;
+  }
+  return text ? JSON.parse(text) : null;
+}
+
+function requestCode(req) {
+  const h = req.headers['x-access-code'];
+  if (typeof h === 'string' && h.trim()) return h.trim().toUpperCase().slice(0, 40);
+  const m = /[?&]code=([^&]+)/.exec(req.url || '');
+  if (m) {
+    try { return decodeURIComponent(m[1]).trim().toUpperCase().slice(0, 40); } catch (e) { /* malformed */ }
+  }
+  return '';
+}
+
+function requestDevice(req, body) {
+  const h = req.headers['x-device-id'];
+  if (typeof h === 'string' && h.trim()) return h.trim().slice(0, 64);
+  const m = /[?&]device=([^&]+)/.exec(req.url || '');
+  if (m) {
+    try { return decodeURIComponent(m[1]).trim().slice(0, 64); } catch (e) { /* malformed */ }
+  }
+  if (body && typeof body.device === 'string' && body.device.trim()) return body.device.trim().slice(0, 64);
+  return '';
+}
+
+function todayStr() { return new Date().toISOString().slice(0, 10); }
+
+async function codeRow(code) {
+  const rows = await sb('codes?code=eq.' + encodeURIComponent(code) + '&select=*');
+  return rows && rows[0] ? rows[0] : null;
+}
+
+function codeUsedThisPeriod(c, period) {
+  return c.used_period === period ? (Number(c.used) || 0) : 0;
+}
+
+const CODE_ERRORS = {
+  'code-invalid': [403, 'That code is not valid. Check it for typos, or message me.'],
+  'code-expired': [403, 'This code has expired — message me to renew it.'],
+  'device-limit': [403, 'This code is already active on 2 devices — message me for a reset.'],
+  'code-limit': [429, 'Monthly fair-use limit reached — message me to raise it.'],
+  'code-hourly': [429, 'Too many notes from this code in the last hour — wait a bit and try again.'],
+  'daily-cap': [503, 'ChartCadet is at capacity today — try again tomorrow.'],
+  'code-store': [503, 'Access codes are not available right now — try again in a minute.']
+};
+
+function codeBlocked(res, reason) {
+  const pair = CODE_ERRORS[reason] || CODE_ERRORS['code-store'];
+  sendJson(res, pair[0], { error: pair[1], code: reason });
+  return false;
+}
+
+const codeHourBuckets = new Map(); // code -> { count, resetAt }
+
+function codeHourlyOk(code) {
+  const limit = envPositiveInt('CODE_HOURLY', CODE_DEFAULT_HOURLY);
+  const now = Date.now();
+  let bucket = codeHourBuckets.get(code);
+  if (!bucket || now >= bucket.resetAt) {
+    bucket = { count: 0, resetAt: now + 3600 * 1000 };
+    codeHourBuckets.set(code, bucket);
+    if (codeHourBuckets.size > 5000) {
+      for (const [key, b] of codeHourBuckets) { if (now >= b.resetAt) codeHourBuckets.delete(key); }
+    }
+  }
+  if (bucket.count >= limit) return false;
+  bucket.count++;
+  return true;
+}
+
+async function registerCodeDevice(code, device) {
+  if (!device) return { ok: true };
+  const known = await sb('devices?code=eq.' + encodeURIComponent(code) + '&device_id=eq.' + encodeURIComponent(device) + '&select=device_id');
+  const nowIso = new Date().toISOString();
+  if (known && known.length) {
+    sb('devices?code=eq.' + encodeURIComponent(code) + '&device_id=eq.' + encodeURIComponent(device),
+      { method: 'PATCH', prefer: 'return=minimal', body: { last_seen: nowIso } }).catch(function () {});
+    return { ok: true };
+  }
+  const all = await sb('devices?code=eq.' + encodeURIComponent(code) + '&select=device_id');
+  if ((all ? all.length : 0) >= envPositiveInt('CODE_DEVICES', CODE_DEFAULT_DEVICES)) return { ok: false };
+  await sb('devices', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: { code: code, device_id: device } });
+  return { ok: true };
+}
+
+async function bumpGlobalDaily() {
+  const day = todayStr();
+  const rows = await sb('daily?day=eq.' + day + '&select=*');
+  const cur = rows && rows[0] ? (Number(rows[0].notes) || 0) : 0;
+  await sb('daily', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: { day: day, notes: cur + 1 } });
+}
+
+/* Returns true when the request may use AI under this code; sends the error response otherwise. */
+async function checkCodeAccess(req, res, code, mode) {
+  let c;
+  try { c = await codeRow(code); } catch (e) { return codeBlocked(res, 'code-store'); }
+  if (!c || c.active === false) return codeBlocked(res, 'code-invalid');
+  if (String(c.expires_on || '') < todayStr()) return codeBlocked(res, 'code-expired');
+  const period = todayStr().slice(0, 7);
+  const used = codeUsedThisPeriod(c, period);
+  const limit = Number(c.monthly_limit) || CODE_DEFAULT_MONTHLY_LIMIT;
+  if (used >= limit) return codeBlocked(res, 'code-limit');
+  if (mode === 'consume') {
+    if (!codeHourlyOk(code)) return codeBlocked(res, 'code-hourly');
+    try {
+      const dev = await registerCodeDevice(code, requestDevice(req));
+      if (!dev.ok) return codeBlocked(res, 'device-limit');
+      const rows = await sb('daily?day=eq.' + todayStr() + '&select=*');
+      const dailyUsed = rows && rows[0] ? (Number(rows[0].notes) || 0) : 0;
+      if (dailyUsed >= envPositiveInt('DAILY_NOTE_CAP', DAILY_DEFAULT_CAP)) return codeBlocked(res, 'daily-cap');
+      await sb('codes?code=eq.' + encodeURIComponent(code), { method: 'PATCH', prefer: 'return=minimal', body: { used: used + 1, used_period: period } });
+      await bumpGlobalDaily();
+    } catch (e) { return codeBlocked(res, 'code-store'); }
+  }
+  return true;
+}
+
+async function handleCodeTrial(req, res, code) {
+  if (!sbEnabled()) return sendJson(res, 503, { error: 'Access codes are not configured on this server.', code: 'code-store' });
+  try {
+    const c = await codeRow(code);
+    if (!c || c.active === false) return sendJson(res, 403, { error: CODE_ERRORS['code-invalid'][1], code: 'code-invalid' });
+    if (String(c.expires_on || '') < todayStr()) return sendJson(res, 403, { error: CODE_ERRORS['code-expired'][1], code: 'code-expired' });
+    const dev = await registerCodeDevice(code, requestDevice(req));
+    if (!dev.ok) return sendJson(res, 403, { error: CODE_ERRORS['device-limit'][1], code: 'device-limit' });
+    const period = todayStr().slice(0, 7);
+    return sendJson(res, 200, {
+      plan: 'code',
+      unlimited: true,
+      label: c.label || '',
+      limit: Number(c.monthly_limit) || CODE_DEFAULT_MONTHLY_LIMIT,
+      used: codeUsedThisPeriod(c, period),
+      remaining: null,
+      expires_on: c.expires_on
+    });
+  } catch (e) {
+    return sendJson(res, 503, { error: CODE_ERRORS['code-store'][1], code: 'code-store' });
+  }
+}
+
+/* ---------- saved notes for code holders (survive a cleared browser or a new device) ---------- */
+
+function cleanSectionList(arr) {
+  return (Array.isArray(arr) ? arr : [])
+    .map(function (x) { return scrubText(String(x == null ? '' : x)).trim(); })
+    .filter(Boolean)
+    .slice(0, 60);
+}
+
+function noteToRow(code, payload, req) {
+  const id = String(payload.id || '').trim().slice(0, 80);
+  if (!/^[A-Za-z0-9_-]{4,80}$/.test(id)) return null;
+  const sectionsIn = payload.sections && typeof payload.sections === 'object' ? payload.sections : {};
+  const sections = {};
+  ['S', 'O', 'A', 'P'].forEach(function (k) { sections[k] = cleanSectionList(sectionsIn[k]); });
+  const notes = scrubText(typeof payload.notes === 'string' ? payload.notes : '').slice(0, 30000);
+  let guide = payload.guide && typeof payload.guide === 'object' ? payload.guide : null;
+  try { if (guide && JSON.stringify(guide).length > 400000) guide = null; } catch (e) { guide = null; }
+  let engine = payload.engine && typeof payload.engine === 'object' ? payload.engine : null;
+  try { if (engine && JSON.stringify(engine).length > 2000) engine = null; } catch (e) { engine = null; }
+  const meta = {
+    age: String(payload.age || '').slice(0, 8),
+    visitType: String(payload.visitType || '').slice(0, 60),
+    location: scrubText(String(payload.location || '')).slice(0, 80),
+    language: String(payload.language || '').slice(0, 40),
+    demographics: payload.demographics && typeof payload.demographics === 'object'
+      ? { age: String(payload.demographics.age || '').slice(0, 8), sex: String(payload.demographics.sex || '').slice(0, 12) } : null,
+    engine: engine,
+    notes: notes
+  };
+  const savedMs = typeof payload.savedAt === 'string' ? Date.parse(payload.savedAt) : NaN;
+  const savedAt = isNaN(savedMs) ? new Date().toISOString() : new Date(savedMs).toISOString();
+  const a = sections.A || [];
+  const s = sections.S || [];
+  const title = String(a[0] || s[0] || 'Saved note').replace(/^•\s*/, '').slice(0, 120);
+  const usage = payload.usage && typeof payload.usage === 'object' ? payload.usage : null;
+  const row = {
+    id: id,
+    code: code,
+    created_at: savedAt,
+    title: title,
+    preview: notes.slice(0, 160),
+    sections: sections,
+    guide: guide,
+    meta: meta,
+    tokens_in: usage && typeof usage.input === 'number' && isFinite(usage.input) ? Math.round(usage.input) : null,
+    tokens_out: usage && typeof usage.output === 'number' && isFinite(usage.output) ? Math.round(usage.output) : null,
+    ip: clientIp(req),
+    device_id: requestDevice(req, payload) || null
+  };
+  try { if (JSON.stringify(row).length > MAX_NOTE_BYTES) return null; } catch (e) { return null; }
+  return row;
+}
+
+function noteFromRow(row) {
+  const meta = row && row.meta && typeof row.meta === 'object' ? row.meta : {};
+  return {
+    id: row.id,
+    savedAt: row.created_at || null,
+    age: meta.age || '',
+    visitType: meta.visitType || 'New visit',
+    location: meta.location || '',
+    language: meta.language || 'English',
+    notes: meta.notes || '',
+    demographics: meta.demographics || { age: meta.age || '', sex: '' },
+    engine: meta.engine || null,
+    guide: row.guide || null,
+    sections: row.sections || { S: [], O: [], A: [], P: [] },
+    savedOnServer: true
+  };
+}
+
+async function handleNotes(req, res) {
+  const code = requestCode(req);
+  if (!code) return sendJson(res, 400, { error: 'Missing access code.', code: 'no-code' });
+  if (!sbEnabled()) return sendJson(res, 503, { error: 'Saved notes are not configured on this server.', code: 'code-store' });
+  try {
+    const c = await codeRow(code);
+    if (!c || c.active === false) return sendJson(res, 403, { error: CODE_ERRORS['code-invalid'][1], code: 'code-invalid' });
+    // Reading and deleting stay allowed after a code expires: old notes must never be lost.
+    if (req.method === 'GET') {
+      const rows = await sb('notes?code=eq.' + encodeURIComponent(code) + '&order=created_at.desc&limit=200&select=*');
+      return sendJson(res, 200, { notes: (rows || []).map(noteFromRow) });
+    }
+    if (req.method === 'DELETE') {
+      const m = /[?&]id=([^&]+)/.exec(req.url || '');
+      let id = '';
+      try { id = m ? decodeURIComponent(m[1]).slice(0, 80) : ''; } catch (e) { id = ''; }
+      if (!id) return sendJson(res, 400, { error: 'Missing note id.', code: 'bad-request' });
+      await sb('notes?id=eq.' + encodeURIComponent(id) + '&code=eq.' + encodeURIComponent(code), { method: 'DELETE', prefer: 'return=minimal' });
+      return sendJson(res, 200, { ok: true });
+    }
+    const payload = await readJsonPayload(req, res, DEFAULT_BODY_LIMIT);
+    if (!payload) return;
+    const row = noteToRow(code, payload, req);
+    if (!row) return sendJson(res, 400, { error: 'That note could not be saved (invalid or too large).', code: 'bad-request' });
+    await sb('notes', { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal', body: row });
+    return sendJson(res, 200, { ok: true, id: row.id });
+  } catch (e) {
+    return sendJson(res, 503, { error: CODE_ERRORS['code-store'][1], code: 'code-store' });
+  }
+}
+
 /* mode: 'consume' counts one note generation, 'extract' only checks notes remain,
    'guide' also allows the guide for a note that was already counted. */
-function checkTrial(req, res, mode) {
+async function checkTrial(req, res, mode) {
+  const code = requestCode(req);
+  if (code) {
+    if (!sbEnabled()) return codeBlocked(res, 'code-store');
+    return checkCodeAccess(req, res, code, mode);
+  }
   const limit = freeNotesLimit();
   if (!limit) return true;
   const ip = clientIp(req);
@@ -309,7 +597,7 @@ async function handleStructure(req, res) {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) return sendJson(res, 503, { error: NO_KEY_ERROR, code: 'no-key' });
 
-  if (!checkTrial(req, res, 'consume')) return;
+  if (!(await checkTrial(req, res, 'consume'))) return;
 
   const model = (process.env.GEMINI_MODEL || Gemini.DEFAULT_MODEL).trim();
   try {
@@ -335,7 +623,7 @@ async function handleGuide(req, res) {
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) return sendJson(res, 503, { error: NO_KEY_ERROR, code: 'no-key' });
 
-  if (!checkTrial(req, res, 'guide')) return;
+  if (!(await checkTrial(req, res, 'guide'))) return;
 
   const model = (process.env.GEMINI_MODEL || Gemini.DEFAULT_MODEL).trim();
   try {
@@ -385,7 +673,7 @@ async function handleExtract(req, res) {
 
   const apiKey = (process.env.GEMINI_API_KEY || '').trim();
   if (!apiKey) return sendJson(res, 503, { error: NO_KEY_ERROR, code: 'no-key' });
-  if (!checkTrial(req, res, 'extract')) return;
+  if (!(await checkTrial(req, res, 'extract'))) return;
   const model = (process.env.GEMINI_MODEL || Gemini.DEFAULT_MODEL).trim();
   try {
     const result = await Gemini.extract({
@@ -440,7 +728,13 @@ function createServer() {
       });
     }
     if (req.method === 'GET' && pathname === '/api/trial') {
+      const code = requestCode(req);
+      if (code) { handleCodeTrial(req, res, code); return; }
       return sendJson(res, 200, trialFor(clientIp(req)));
+    }
+    if (pathname === '/api/notes' && (req.method === 'GET' || req.method === 'POST' || req.method === 'DELETE')) {
+      handleNotes(req, res);
+      return;
     }
     if (req.method === 'POST' && AI_ENDPOINTS.has(pathname)) {
       if (!checkRateLimit(req, res)) return;
