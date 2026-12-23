@@ -46,19 +46,36 @@ test('detectDemographics handles common formats', () => {
 });
 
 test('buildPrompt includes notes, rules and context but never a patient name', () => {
-  const prompt = G.buildPrompt(NOTES, { name: 'Maria', age: '34', visitType: 'New visit' });
+  const prompt = G.buildPrompt(NOTES, { name: 'Maria', age: '34', visitType: 'New visit', location: 'Nairobi, Kenya' });
   assert(prompt.includes(NOTES));
   assert(prompt.includes('Never invent'));
   assert(prompt.includes('age: 34'));
   assert(prompt.includes('visit type: New visit'));
+  assert(prompt.includes('location: Nairobi, Kenya'));
   assert(!prompt.includes('name: Maria'));
   assert(!prompt.includes('Maria'));
   assert(prompt.includes('de-identified'));
   assert(prompt.includes('Never output a patient name'));
 
-  const guidePrompt = G.buildGuidePrompt(NOTES, { name: 'Maria', age: '34' }, { S: ['Sore throat'] });
+  const dePrompt = G.buildPrompt(NOTES, { age: '34', language: 'Deutsch' });
+  assert(dePrompt.includes('Write every SOAP item in Deutsch'));
+  assert(!prompt.includes('Write every SOAP item'), 'English notes need no translation instruction');
+
+  const guidePrompt = G.buildGuidePrompt(NOTES, { name: 'Maria', age: '34', location: 'Bengaluru, India' }, { S: ['Sore throat'] });
   assert(!guidePrompt.includes('Maria'));
   assert(guidePrompt.includes('Never include a patient name'));
+  assert(guidePrompt.includes('location: Bengaluru, India'));
+  assert(guidePrompt.includes('endemic'), 'guide prompt asks Gemini to weigh local epidemiology');
+  assert(guidePrompt.includes('localContext'));
+
+  const noGeo = G.buildGuidePrompt(NOTES, { age: '34' }, null);
+  assert(!noGeo.includes('location:'));
+  assert(noGeo.includes('reason without geography'));
+
+  const roGuide = G.buildGuidePrompt(NOTES, { age: '34', language: 'Română' }, null);
+  assert(roGuide.includes('Write all guide prose in Română'));
+  assert(roGuide.includes('likelihood enum values'));
+  assert(G.LANGUAGES.includes('Română') && G.LANGUAGES.includes('Deutsch') && G.LANGUAGES[0] === 'English');
 });
 
 test('extract prompt tells Gemini to omit patient identifiers', async () => {
@@ -229,13 +246,14 @@ const GUIDE_JSON = {
   ],
   investigations: [
     { test: 'Rapid strep test', why: 'Confirms or excludes bacterial pharyngitis' }
-  ]
+  ],
+  localContext: 'In Bengaluru, India, diphtheria and endemic arboviral illness remain relevant considerations for sore throat with fever; low threshold for review if exudate or unimmunised.'
 };
 
 test('guide sends the guide prompt and schema and normalizes the response', async () => {
   const fetchImpl = mockFetch(() => okInteraction(GUIDE_JSON));
   const soap = { S: ['Sore throat for 3 days', 'Fever 38.4'], O: ['Temp 38.4'], A: ['Viral pharyngitis'], P: ['Paracetamol'] };
-  const r = await G.guide({ apiKey: 'k', model: 'gemini-3.5-flash-lite', notes: NOTES, meta: { age: '34' }, soap, fetchImpl });
+  const r = await G.guide({ apiKey: 'k', model: 'gemini-3.5-flash-lite', notes: NOTES, meta: { age: '34', location: 'Bengaluru, India' }, soap, fetchImpl });
   const body = JSON.parse(fetchImpl.calls[0].init.body);
   assert.strictEqual(body.store, false);
   assert.deepStrictEqual(body.response_format.schema, G.GUIDE_SCHEMA);
@@ -244,6 +262,8 @@ test('guide sends the guide prompt and schema and normalizes the response', asyn
   assert(body.input.includes('STRUCTURED SOAP NOTE'));
   assert(body.input.includes('A: Viral pharyngitis'));
   assert(body.input.includes('34F sore throat'));
+  assert(body.input.includes('location: Bengaluru, India'));
+  assert(body.response_format.schema.properties.localContext, 'schema accepts a local context note');
 
   assert.deepStrictEqual(r.redFlags, [{ finding: 'Stridor or drooling', concern: 'Airway compromise — emergency' }]);
   assert.strictEqual(r.differentials.length, 3);
@@ -255,6 +275,7 @@ test('guide sends the guide prompt and schema and normalizes the response', asyn
   assert.strictEqual(r.checks[1].kind, 'sign');
   assert.strictEqual(r.checks[2].kind, 'symptom');
   assert.deepStrictEqual(r.investigations, [{ test: 'Rapid strep test', why: 'Confirms or excludes bacterial pharyngitis' }]);
+  assert(r.localContext.includes('Bengaluru, India'));
   assert.strictEqual(r.engine, 'gemini');
   assert.strictEqual(r.model, 'gemini-3.5-flash-lite');
   assert.strictEqual(r.isEmpty, false);
@@ -277,6 +298,15 @@ test('parseGuideOutput tolerates fences, string shorthand and odd likelihoods', 
   assert.strictEqual(r.checks[0].system, 'General');
   assert.strictEqual(r.checks[0].kind, 'symptom');
   assert.deepStrictEqual(r.investigations, [{ test: 'Chest X-ray', why: '' }]);
+  assert.strictEqual(r.localContext, '');
+});
+
+test('parseGuideOutput keeps an optional local context note from the model', () => {
+  const r = G.parseGuideOutput(JSON.stringify({
+    redFlags: [], differentials: [{ diagnosis: 'Pulmonary TB', likelihood: 'likely' }], questions: [], checks: [], investigations: [],
+    localContext: '  TB is endemic in the Philippines;   test early in patients with diabetes and weight loss.  '
+  }), {});
+  assert.strictEqual(r.localContext, 'TB is endemic in the Philippines; test early in patients with diabetes and weight loss.');
 });
 
 test('parseGuideOutput rejects bad JSON and missing fields', () => {

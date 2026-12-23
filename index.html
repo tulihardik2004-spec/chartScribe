@@ -3,25 +3,37 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>ChartScribe — Clean notes from rough notes</title>
+  <title>ChartCadet — From rough notes to rounds-ready charts</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
-  <meta name="description" content="De-identified rough clinical notes — typed or a photo/PDF — become clean SOAP notes, a differential &amp; workup guide, referral letters and discharge summaries. No sign-up, no patient identifiers.">
-  <meta property="og:title" content="ChartScribe — clean chart notes from rough notes">
-  <meta property="og:description" content="Type or snap rough clinical notes (no patient identifiers) → SOAP note, differential &amp; workup guide, referral letter, discharge summary. Free demo — no sign-up needed.">
+  <meta name="description" content="ChartCadet turns de-identified rough clinical notes — typed or a photo/PDF — into clean SOAP notes, a differential &amp; workup guide, referral letters and discharge summaries. Built for medical students. No sign-up, no patient identifiers.">
+  <meta property="og:title" content="ChartCadet — rounds-ready charts from rough notes">
+  <meta property="og:description" content="Type or snap rough clinical notes (no patient identifiers) → SOAP note, differential &amp; workup guide, referral letter, discharge summary. Built for medical students — no sign-up needed.">
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="ChartScribe">
+  <meta property="og:site_name" content="ChartCadet">
   <meta name="twitter:card" content="summary">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d8a83'/%3E%3Cpath d='M16 8v16M8 16h16' stroke='white' stroke-width='4' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d8a83'/%3E%3Cpath d='M9 7v7a5 5 0 0 0 10 0V7M14 19v2a5 5 0 0 0 10 0v-3' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round'/%3E%3Ccircle cx='24' cy='15' r='2.4' fill='white'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true">+</span>
-      <span>Chart<b>Scribe</b></span>
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v6a4 4 0 0 0 8 0V3"/><path d="M9 13v2a5 5 0 0 0 10 0v-3"/><circle cx="19" cy="9.5" r="2.1"/></svg>
+      </span>
+      <span class="brand-copy">
+        <span class="brand-name">Chart<b>Cadet</b></span>
+        <span class="brand-tag">The med student's charting sidekick</span>
+      </span>
     </div>
     <div class="top-actions">
+      <label class="lang-switch" title="Interface language">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+        <select id="uiLang" aria-label="Interface language" title="Interface language" autocomplete="off" data-i18n-skip>
+          <option value="en">English</option>
+          <option value="ro">Română</option>
+        </select>
+      </label>
       <span id="trialBadge" class="badge">5 free notes left</span>
       <button id="aiBtn" class="btn ghost sm ai-btn" type="button"><span class="dot"></span> AI: Built-in</button>
       <button id="historyBtn" class="btn ghost" type="button">History <span id="historyCount" class="pill">0</span></button>
@@ -31,13 +43,26 @@
   <main class="layout">
     <!-- INPUT -->
     <section id="inputCard" class="card input-card" aria-labelledby="inputTitle">
-      <h1 id="inputTitle">Turn rough notes into clean charts</h1>
-      <p class="sub">Type the way you think. ChartScribe structures it into SOAP notes, a differential &amp; workup guide, referral letters and discharge summaries.</p>
+      <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Built for med students &amp; new doctors</p>
+      <h1 id="inputTitle" data-i18n-html="heroTitle">From rough notes to <span class="hl">rounds-ready</span> charts.</h1>
+      <p class="sub">Jot it the way you already think — typed, snapped or pasted. ChartCadet shapes it into a clean SOAP note, a bedside differential &amp; workup guide, a referral letter and a discharge summary.</p>
 
-      <div class="privacy-banner" role="note">
-        <span class="privacy-ico" aria-hidden="true">🔒</span>
-        <span><b>Confidential by design — use de-identified notes only.</b> Don't enter patient names, hospital/MRN numbers, dates of birth, addresses or phone numbers. Obvious identifiers like “Mr John Doe” or “Name: …” are automatically replaced with <code>[name removed]</code> before anything is sent. Notes go to Google Gemini only when you press Generate, and saved notes stay in this browser.</span>
+      <div class="feature-strip" aria-label="What you get">
+        <span class="feature-pill"><svg class="feature-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg> SOAP note</span>
+        <span class="feature-pill"><svg class="feature-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.3h6c0-1 .4-1.8 1-2.3A7 7 0 0 0 12 2z"/></svg> Reasoning guide</span>
+        <span class="feature-pill"><svg class="feature-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg> Letters + PDF</span>
       </div>
+
+      <details class="privacy-banner">
+        <summary>
+          <span class="privacy-ico" aria-hidden="true">🔒</span>
+          <span class="privacy-title" data-i18n-html="privacyTitle"><b>De-identified by design — use de-identified notes only.</b></span>
+          <span class="privacy-chev" aria-hidden="true">⌄</span>
+        </summary>
+        <div class="privacy-body" data-i18n-html="privacyBody">
+          Don't enter patient names, hospital/MRN numbers, dates of birth, addresses or phone numbers. Obvious identifiers like “Mr John Doe” or “Name: …” are automatically replaced with <code>[name removed]</code> before anything is sent. Notes go to Google Gemini only when you press Generate, and saved notes stay in this browser.
+        </div>
+      </details>
 
       <div class="meta-grid">
         <label class="field">Age
@@ -45,13 +70,52 @@
         </label>
         <label class="field">Visit type
           <select id="visitType">
-            <option>New visit</option>
-            <option>Follow-up</option>
-            <option>Urgent care</option>
-            <option>Annual physical</option>
+            <option value="New visit">New visit</option>
+            <option value="Follow-up">Follow-up</option>
+            <option value="Urgent care">Urgent care</option>
+            <option value="Annual physical">Annual physical</option>
           </select>
         </label>
+        <label class="field">Patient location <span class="opt">optional</span>
+          <input id="patientLocation" type="text" maxlength="80" list="locationHints" placeholder="City, country" autocomplete="off" spellcheck="false">
+          <span class="field-hint">Adds local epidemiology to the differential &amp; workup. City/country only — never a home address.</span>
+        </label>
+        <label class="field">Note language
+          <select id="noteLanguage" data-i18n-skip>
+            <option>English</option>
+            <option>Deutsch</option>
+            <option>Română</option>
+            <option>Español</option>
+            <option>Français</option>
+            <option>Italiano</option>
+            <option>Português</option>
+            <option>Nederlands</option>
+            <option>Polski</option>
+            <option>Türkçe</option>
+            <option>Čeština</option>
+            <option>Magyar</option>
+            <option>Svenska</option>
+            <option>Dansk</option>
+            <option>Norsk</option>
+            <option>Suomi</option>
+          </select>
+          <span class="field-hint">SOAP note &amp; reasoning guide (Gemini) are written in this language.</span>
+        </label>
       </div>
+      <datalist id="locationHints">
+        <option value="Bengaluru, India"></option>
+        <option value="Manila, Philippines"></option>
+        <option value="Cape Town, South Africa"></option>
+        <option value="Nairobi, Kenya"></option>
+        <option value="Lagos, Nigeria"></option>
+        <option value="Karachi, Pakistan"></option>
+        <option value="Bangkok, Thailand"></option>
+        <option value="São Paulo, Brazil"></option>
+        <option value="London, UK"></option>
+        <option value="New York, USA"></option>
+        <option value="Toronto, Canada"></option>
+        <option value="Sydney, Australia"></option>
+      </datalist>
 
       <label class="field block">Rough notes — no patient identifiers
         <textarea id="notesInput" rows="9" spellcheck="true"
@@ -61,7 +125,7 @@
 
       <div class="attach-row">
         <button id="attachBtn" class="btn ghost sm attach-btn" type="button" aria-describedby="attachHint">
-          <span class="attach-ico" aria-hidden="true">📎</span> Add image or file
+          <span class="attach-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg></span> Add image or file
         </button>
         <span id="attachHint" class="attach-hint">or drag &amp; drop, or paste a photo — Gemini reads handwriting, letters, labs &amp; PDFs. Photos/PDFs may contain names: they are sent to Gemini with instructions to leave identifiers out of the transcription.</span>
         <input id="attachInput" type="file" class="hidden" multiple
@@ -71,7 +135,7 @@
       <div id="dropOverlay" class="drop-overlay hidden" aria-hidden="true"><span>Drop to attach</span></div>
 
       <div class="examples">
-        <span class="examples-label">Try an example:</span>
+        <span class="examples-label">Load a demo:</span>
         <button class="chip" type="button" data-example="soreThroat">Sore throat</button>
         <button class="chip" type="button" data-example="diabetes">Diabetes follow-up</button>
         <button class="chip" type="button" data-example="chestPain">Chest pain</button>
@@ -86,37 +150,56 @@
 
     <!-- OUTPUT -->
     <section class="card output-card" aria-labelledby="outputTitle">
-      <h2 id="outputTitle" class="sr-only">Structured notes</h2>
-      <div class="tabs" role="tablist">
-        <button class="tab active" type="button" role="tab" data-tab="soap" aria-selected="true">SOAP Note</button>
-        <button class="tab" type="button" role="tab" data-tab="diff" aria-selected="false">Differentials<span id="guideTabDot" class="tab-dot hidden" aria-hidden="true"></span></button>
-        <button class="tab" type="button" role="tab" data-tab="questions" aria-selected="false">Questions to Ask</button>
-        <button class="tab" type="button" role="tab" data-tab="checks" aria-selected="false">Signs &amp; Symptoms</button>
-        <button class="tab" type="button" role="tab" data-tab="workup" aria-selected="false">Initial Workup</button>
-        <button class="tab" type="button" role="tab" data-tab="referral" aria-selected="false">Referral Letter</button>
-        <button class="tab" type="button" role="tab" data-tab="discharge" aria-selected="false">Discharge Summary</button>
+      <div class="output-head">
+        <h2 id="outputTitle" class="output-title">Your chart</h2>
+        <span class="output-hint">Edit any line — outputs are drafts until you verify them.</span>
+      </div>
+
+      <div class="tabs-wrap">
+        <div class="tab-group">
+          <span class="tab-group-label">The note</span>
+          <div class="tabs" role="tablist" aria-label="Chart and letters">
+            <button class="tab active" type="button" role="tab" data-tab="soap" aria-selected="true">SOAP Note</button>
+            <button class="tab" type="button" role="tab" data-tab="referral" aria-selected="false">Referral Letter</button>
+            <button class="tab" type="button" role="tab" data-tab="discharge" aria-selected="false">Discharge Summary</button>
+          </div>
+        </div>
+        <div class="tab-group">
+          <span class="tab-group-label">Clinical reasoning</span>
+          <div class="tabs" role="tablist" aria-label="Clinical reasoning guide">
+            <button class="tab" type="button" role="tab" data-tab="diff" aria-selected="false">Differentials<span id="guideTabDot" class="tab-dot hidden" aria-hidden="true"></span></button>
+            <button class="tab" type="button" role="tab" data-tab="questions" aria-selected="false">Questions to Ask</button>
+            <button class="tab" type="button" role="tab" data-tab="checks" aria-selected="false">Signs &amp; Symptoms</button>
+            <button class="tab" type="button" role="tab" data-tab="workup" aria-selected="false">Initial Workup</button>
+          </div>
+        </div>
       </div>
 
       <div id="outputEmpty" class="empty">
-        <div class="empty-icon" aria-hidden="true">✎</div>
-        <p><b>Your structured notes will appear here.</b></p>
-        <p class="sub">Enter rough notes on the left and press <b>Generate notes</b>.</p>
+        <div class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="#93c5fd" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v6a4 4 0 0 0 8 0V3"/><path d="M9 13v2a5 5 0 0 0 10 0v-3"/><circle cx="19" cy="9.5" r="2.1"/></svg></div>
+        <p><b>Your rounds-ready chart will appear here.</b></p>
+        <p class="sub" data-i18n-html="emptySub">Type rough notes on the left (or load a demo) and press <b>Generate notes</b>.</p>
+        <div class="empty-grid" aria-hidden="true">
+          <div class="empty-mini"><svg class="empty-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg><b>SOAP note</b><small>Subjective, objective, assessment, plan</small></div>
+          <div class="empty-mini"><svg class="empty-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.3h6c0-1 .4-1.8 1-2.3A7 7 0 0 0 12 2z"/></svg><b>Reasoning guide</b><small>Differentials, questions, signs, workup</small></div>
+          <div class="empty-mini"><svg class="empty-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 21h16"/></svg><b>Export ready</b><small>Referral, discharge summary, PDF</small></div>
+        </div>
       </div>
 
       <div id="outputBody" class="hidden">
         <div id="outputEngine" class="engine-chip hidden"></div>
         <div id="soapPane" class="pane">
           <label class="field soap-field"><span class="lbl"><span class="tag s">S</span> Subjective</span>
-            <textarea id="soapS" rows="3"></textarea>
+            <textarea id="soapS" rows="3" dir="auto"></textarea>
           </label>
           <label class="field soap-field"><span class="lbl"><span class="tag o">O</span> Objective</span>
-            <textarea id="soapO" rows="3"></textarea>
+            <textarea id="soapO" rows="3" dir="auto"></textarea>
           </label>
           <label class="field soap-field"><span class="lbl"><span class="tag a">A</span> Assessment</span>
-            <textarea id="soapA" rows="3"></textarea>
+            <textarea id="soapA" rows="3" dir="auto"></textarea>
           </label>
           <label class="field soap-field"><span class="lbl"><span class="tag p">P</span> Plan</span>
-            <textarea id="soapP" rows="3"></textarea>
+            <textarea id="soapP" rows="3" dir="auto"></textarea>
           </label>
         </div>
 
@@ -125,10 +208,10 @@
         </div>
 
         <div id="referralPane" class="pane hidden">
-          <textarea id="referralText" class="letter" rows="17" aria-label="Referral letter"></textarea>
+          <textarea id="referralText" class="letter" rows="17" dir="auto" aria-label="Referral letter"></textarea>
         </div>
         <div id="dischargePane" class="pane hidden">
-          <textarea id="dischargeText" class="letter" rows="17" aria-label="Discharge summary"></textarea>
+          <textarea id="dischargeText" class="letter" rows="17" dir="auto" aria-label="Discharge summary"></textarea>
         </div>
 
         <div id="outputActions" class="output-actions">
@@ -143,7 +226,7 @@
   </main>
 
   <footer class="site-foot">
-    <p><b>Privacy &amp; safety:</b> ChartScribe is a de-identified demo for documentation and learning. Never enter patient names or identifying details. Typed notes, the SOAP sections and attachments are sent to Google Gemini for processing only when you press Generate or Refresh guide; saved notes stay in this browser and are never uploaded to our server. AI output is a draft and may be wrong — verify everything before clinical use; it is not medical advice or a diagnosis.</p>
+    <p data-i18n-html="footer"><b>ChartCadet</b> is a de-identified demo for documentation practice and learning. <b>Privacy &amp; safety:</b> never enter patient names or identifying details. Typed notes, the SOAP sections and attachments are sent to Google Gemini for processing only when you press Generate or Refresh guide; saved notes stay in this browser and are never uploaded to our server. AI output is a draft and may be wrong — verify everything before clinical use; it is not medical advice or a diagnosis.</p>
   </footer>
 
   <!-- HISTORY DRAWER -->
@@ -169,7 +252,7 @@
       <label class="field">Gemini API key
         <input id="geminiKey" type="password" placeholder="AIza..." autocomplete="off" spellcheck="false">
       </label>
-      <p class="hint">Get a free key at <b>aistudio.google.com/apikey</b>. A key entered here is saved only in this browser. For a more secure setup, put it in <code>.env</code> and run <code>node server.js</code> instead — the key then never reaches the browser.</p>
+      <p class="hint" data-i18n-html="aiHint">Get a free key at <b>aistudio.google.com/apikey</b>. A key entered here is saved only in this browser. For a more secure setup, put it in <code>.env</code> and run <code>node server.js</code> instead — the key then never reaches the browser.</p>
 
       <div class="grid-2">
         <label class="field">Model
@@ -205,8 +288,8 @@
           <p class="sub">A clean, formatted document — download a PDF, print it, or copy the text.</p>
         </div>
         <div class="seg" role="group" aria-label="What to print">
-          <button id="scopeTabBtn" class="seg-btn active" type="button">This tab</button>
-          <button id="scopeAllBtn" class="seg-btn" type="button">Full chart</button>
+          <button id="scopeTabBtn" class="seg-btn active" type="button" aria-pressed="true">This tab</button>
+          <button id="scopeAllBtn" class="seg-btn" type="button" aria-pressed="false">Full chart</button>
         </div>
       </div>
       <div id="printPreview" class="paper" tabindex="0"></div>
@@ -215,7 +298,7 @@
         <button id="doPrintBtn" class="btn ghost" type="button">Print</button>
         <button id="doCopyBtn" class="btn ghost" type="button">Copy text</button>
       </div>
-      <p class="doc-hint"><b>Download PDF</b> saves a ready-to-open PDF file straight to your device — no print dialog or printer needed. <b>Print</b> opens your browser’s print dialog (choose “Save as PDF” there if you prefer).</p>
+      <p class="doc-hint" data-i18n-html="docHint"><b>Download PDF</b> saves a ready-to-open PDF file straight to your device — no print dialog or printer needed. <b>Print</b> opens your browser’s print dialog (choose “Save as PDF” there if you prefer).</p>
     </div>
   </div>
 
@@ -224,7 +307,7 @@
     <div class="modal narrow">
       <button id="closeCopyBtn" class="icon-btn close" type="button" aria-label="Close copy dialog">×</button>
       <h2 id="copyTitle">Copy manually</h2>
-      <p class="sub">Your browser blocked automatic copying. The text below is already selected — press <b>Ctrl+C</b> (or <b>⌘C</b> / long-press → Copy) to copy it.</p>
+      <p class="sub" data-i18n-html="copySub">Your browser blocked automatic copying. The text below is already selected — press <b>Ctrl+C</b> (or <b>⌘C</b> / long-press → Copy) to copy it.</p>
       <textarea id="copyFallbackText" class="copy-area" rows="12" readonly aria-label="Text to copy"></textarea>
       <div class="doc-actions">
         <button id="copySelectBtn" class="btn primary" type="button">Select all</button>
@@ -242,6 +325,7 @@
   <script src="privacy.js"></script>
   <script src="pdf.js"></script>
   <script src="gemini.js"></script>
+  <script src="i18n.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

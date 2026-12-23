@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* ChartScribe local server — serves the app and proxies Gemini requests so the API key
+/* ChartCadet local server — serves the app and proxies Gemini requests so the API key
    never reaches the browser. Zero dependencies: run `node server.js`.
    Configuration comes from environment variables or a .env file next to this script:
      GEMINI_API_KEY   required for AI (https://aistudio.google.com/apikey)
@@ -47,7 +47,7 @@ const MIME = {
 };
 
 // Only these files are served. .env, server.js, tests and everything else stay private.
-const PUBLIC_FILES = new Set(['index.html', 'styles.css', 'app.js', 'parser.js', 'privacy.js', 'pdf.js', 'gemini.js', 'README.md']);
+const PUBLIC_FILES = new Set(['index.html', 'styles.css', 'app.js', 'parser.js', 'privacy.js', 'pdf.js', 'gemini.js', 'i18n.js', 'README.md']);
 
 function sendJson(res, status, obj) {
   res.writeHead(status, withSecurityHeaders({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }));
@@ -86,9 +86,10 @@ function readBody(req, limit) {
 
 const NO_KEY_ERROR = 'No GEMINI_API_KEY is configured on the server. Add it to .env and restart, or enter a key in AI settings in the app.';
 const DEFAULT_BODY_LIMIT = 1024 * 1024;
-const EXTRACT_BODY_LIMIT = 24 * 1024 * 1024;
+// 18 MB of raw attachments become ~24 MB of base64 inside JSON, plus envelope overhead.
+const EXTRACT_BODY_LIMIT = 27 * 1024 * 1024;
 const MAX_ATTACHMENTS = 6;
-const MAX_ATTACHMENT_BYTES = 13 * 1024 * 1024;
+const MAX_ATTACHMENT_BYTES = 12 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 18 * 1024 * 1024;
 const ALLOWED_ATTACHMENT_MIME = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/heif', 'application/pdf']);
 
@@ -108,7 +109,12 @@ function clientIp(req) {
   const cf = req.headers['cf-connecting-ip'];
   if (typeof cf === 'string' && cf.trim()) return cf.trim().slice(0, 64);
   const xff = req.headers['x-forwarded-for'];
-  if (typeof xff === 'string' && xff.trim()) return xff.split(',')[0].trim().slice(0, 64);
+  if (typeof xff === 'string' && xff.trim()) {
+    // Proxies append the real peer address on the right, so use the last entry: a client can
+    // send its own X-Forwarded-For prefix but cannot control what the proxy appends.
+    const parts = xff.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+    if (parts.length) return parts[parts.length - 1].slice(0, 64);
+  }
   return (req.socket && req.socket.remoteAddress) || 'unknown';
 }
 
@@ -176,9 +182,14 @@ function withSecurityHeaders(extra) {
 function cleanMeta(meta) {
   meta = meta && typeof meta === 'object' ? meta : {};
   const age = typeof meta.age === 'number' ? String(meta.age) : (typeof meta.age === 'string' ? meta.age : '');
+  const location = typeof meta.location === 'string' ? scrubText(meta.location).trim().slice(0, 80) : '';
+  const rawLang = typeof meta.language === 'string' ? meta.language.trim() : '';
+  const language = (Gemini.LANGUAGES || []).indexOf(rawLang) >= 0 ? rawLang : '';
   return {
     age: age.slice(0, 8),
-    visitType: typeof meta.visitType === 'string' ? meta.visitType.slice(0, 60) : ''
+    visitType: typeof meta.visitType === 'string' ? meta.visitType.slice(0, 60) : '',
+    location: location,
+    language: language
   };
 }
 
@@ -267,9 +278,9 @@ async function handleExtract(req, res) {
       return sendJson(res, 400, { error: 'Attachment data is missing or not valid base64.', code: 'bad-request' });
     }
     const bytes = Math.floor(data.length * 3 / 4);
-    if (bytes > MAX_ATTACHMENT_BYTES) return sendJson(res, 413, { error: 'That file is too large (maximum about 10 MB per attachment).', code: 'too-large' });
+    if (bytes > MAX_ATTACHMENT_BYTES) return sendJson(res, 413, { error: 'That file is too large (maximum 12 MB per attachment).', code: 'too-large' });
     total += bytes;
-    if (total > MAX_TOTAL_BYTES) return sendJson(res, 413, { error: 'The attachments are too large together (maximum about 13 MB in total).', code: 'too-large' });
+    if (total > MAX_TOTAL_BYTES) return sendJson(res, 413, { error: 'The attachments are too large together (maximum 18 MB in total).', code: 'too-large' });
     attachments.push({
       kind: mime === 'application/pdf' ? 'document' : 'image',
       mimeType: mime,
@@ -358,7 +369,7 @@ if (require.main === module) {
     const key = (process.env.GEMINI_API_KEY || '').trim();
     const model = (process.env.GEMINI_MODEL || Gemini.DEFAULT_MODEL).trim();
     const open = host === '0.0.0.0' || host === '::';
-    console.log('ChartScribe is running at http://' + (open ? 'localhost' : host) + ':' + port +
+    console.log('ChartCadet is running at http://' + (open ? 'localhost' : host) + ':' + port +
       (open ? '  (listening on all network interfaces — share using this PC\'s IP or a tunnel)' : ''));
     if (key) {
       console.log('Gemini: connected via server key (model: ' + model + '). Rate limit: ' +

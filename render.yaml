@@ -2,7 +2,7 @@
 # Set GEMINI_API_KEY in the Render dashboard when prompted (it is not stored in Git).
 services:
   - type: web
-    name: chartscribe
+    name: chartcadet
     runtime: node
     plan: free
     buildCommand: echo "no build step needed"

@@ -1,4 +1,4 @@
-/* ChartScribe note parser — turns rough clinical notes into structured sections.
+/* ChartCadet note parser — turns rough clinical notes into structured sections.
    Works in the browser (window.ChartParser) and in Node (module.exports). */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -200,7 +200,7 @@
     return sex === 'male' ? 'male' : sex === 'female' ? 'female' : '';
   }
 
-  /* ChartScribe never stores or prints a patient name. Notes are always de-identified;
+  /* ChartCadet never stores or prints a patient name. Notes are always de-identified;
      the header carries only age and sex. */
   function patientLine(meta, parsed) {
     var age = parsed.demographics.age;
@@ -331,15 +331,15 @@
 
   var EXAMPLES = {
     soreThroat: {
-      age: '34', visitType: 'New visit',
+      age: '34', visitType: 'New visit', location: 'Bengaluru, India',
       notes: '34F sore throat 3 days, fever 38.4, no cough. BP 118/76 HR 88 temp 38.4. throat red, no exudate. likely viral pharyngitis. paracetamol 500mg prn, fluids, review if fever >3 days'
     },
     diabetes: {
-      age: '52', visitType: 'Follow-up',
+      age: '52', visitType: 'Follow-up', location: 'Manila, Philippines',
       notes: '52M type 2 diabetes review. Reports good adherence to metformin, no polyuria or polydipsia. Home glucose 130-150 fasting. BP 138/84, wt 82kg, BMI 28. foot exam normal, no ulcers. HbA1c 7.8. Impression: type 2 diabetes, suboptimal control. Continue metformin 1g BD, add empagliflozin 10mg OD. Repeat HbA1c in 3 months, review in 6 weeks.'
     },
     chestPain: {
-      age: '58', visitType: 'Urgent care',
+      age: '58', visitType: 'Urgent care', location: 'Cape Town, South Africa',
       notes: '58M sudden central chest pain x 2 hours, radiating to left arm, sweaty. BP 150/95, HR 102, SpO2 94% RA. Anxious, diaphoretic. Heart sounds normal, chest clear. Impression: suspected ACS. ECG done, ST elevation in II III aVF. Start aspirin 300mg, clopidogrel 300mg, GTN SL. Urgent cardiology referral, activate cath lab.'
     }
   };

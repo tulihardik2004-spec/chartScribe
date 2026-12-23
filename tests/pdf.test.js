@@ -53,7 +53,7 @@ const SAMPLE_PARTS = [
 const GOOD_PARTS = SAMPLE_PARTS.filter(p => p.title);
 
 function render(parts, title) {
-  const bytes = pdf.build({ parts: parts, title: title, footer: 'Generated with ChartScribe — de-identified draft.' });
+  const bytes = pdf.build({ parts: parts, title: title, footer: 'Generated with ChartCadet — de-identified draft.' });
   return { bytes, text: Buffer.from(bytes).toString('latin1') };
 }
 
@@ -77,7 +77,7 @@ function pageStreams(text) {
 }
 
 test('builds a structurally valid PDF with a correct xref table', () => {
-  const { bytes, text } = render(GOOD_PARTS, 'ChartScribe — Full chart');
+  const { bytes, text } = render(GOOD_PARTS, 'ChartCadet — Full chart');
   assert(bytes instanceof Uint8Array);
   assert(text.startsWith('%PDF-1.4\n'));
   assert(text.endsWith('%%EOF\n'));
@@ -146,9 +146,9 @@ test('every page carries the brand header, draft tag and footer text', () => {
   const streams = pageStreams(text);
   assert.strictEqual(streams.length, GOOD_PARTS.length);
   streams.forEach(function (s, i) {
-    assert(s.includes('(ChartScribe) Tj'), 'brand on page ' + (i + 1));
+    assert(s.includes('(ChartCadet) Tj'), 'brand on page ' + (i + 1));
     assert(s.includes('(DE-IDENTIFIED DRAFT) Tj'), 'draft tag on page ' + (i + 1));
-    assert(s.includes('Generated with ChartScribe'), 'footer on page ' + (i + 1));
+    assert(s.includes('Generated with ChartCadet'), 'footer on page ' + (i + 1));
     assert(s.includes('(Page ' + (i + 1) + ' of ' + GOOD_PARTS.length + ') Tj'), 'page number on page ' + (i + 1));
   });
 });
@@ -196,6 +196,11 @@ test('handles empty input and typographic characters safely', () => {
   assert(streams.includes('\\\\ backslash) Tj'));
   assert(streams.includes('(Referral \x97 Dr O\x92Brien) Tj'));
   assert(!/[\x00-\x08\x0B\x0C\x0E-\x1F]/.test(streams), 'no raw control characters in content streams');
+
+  // Latin Extended letters from German / Romanian / Turkish / Polish stay readable in PDFs.
+  const intl = render([{ title: 'Notiz', meta: null, blocks: [{ t: 'p', runs: [{ text: 'Größe ș ț ğ ş ı ł — Deutsch Română Türkçe Polski' }] }] }]);
+  const intlStreams = pageStreams(intl.text).join('\n');
+  assert(intlStreams.includes('Gr\xF6\xDFe s t g s i l \x97 Deutsch Rom\xE2na T\xFCrk\xE7e Polski'));
 });
 
 let passed = 0;

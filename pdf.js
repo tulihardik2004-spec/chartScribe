@@ -1,4 +1,4 @@
-/* ChartScribe PDF generator — builds a real, print-ready PDF file entirely in the browser
+/* ChartCadet PDF generator — builds a real, print-ready PDF file entirely in the browser
    (no libraries, no server round-trip). Works in the browser (window.ChartPdf) and Node (module.exports).
 
    build({ parts: [{ title, meta: [..], blocks: [..] }], footer, title }) → Uint8Array (PDF bytes)
@@ -74,6 +74,13 @@
       if (SPECIAL[c] !== undefined) { out += String.fromCharCode(SPECIAL[c]); continue; }
       if (c === 0x2192) { out += '->'; continue; }
       if (c === 0x2190) { out += '<-'; continue; }
+      // Latin letters that NFD does not reduce to ASCII (Turkish dotless i, Polish ł, etc.)
+      if (c === 0x131) { out += 'i'; continue; }
+      if (c === 0x130) { out += 'I'; continue; }
+      if (c === 0x142) { out += 'l'; continue; }
+      if (c === 0x141) { out += 'L'; continue; }
+      if (c === 0x111) { out += 'd'; continue; }
+      if (c === 0x110) { out += 'D'; continue; }
       if (c === 0x2265) { out += '>='; continue; }
       if (c === 0x2264) { out += '<='; continue; }
       if (c === 0x2010 || c === 0x2011 || c === 0x2012) { out += '-'; continue; }
@@ -175,7 +182,7 @@
     this.pages = [];
     this.page = null;
     this.y = 0;
-    this.footerText = opts.footer || 'ChartScribe — de-identified draft. Verify before use.';
+    this.footerText = opts.footer || 'ChartCadet — de-identified draft. Verify before use.';
     this.firstPart = true;
     this.newPage();
   }
@@ -188,7 +195,7 @@
     // Running header: small brand mark + label, rule underneath.
     this.op(fmt(M_L) + ' ' + fmt(PAGE_H - 52) + ' 13 13 re f ' + TEAL_BRIGHT.join(' ') + ' rg');
     this.op('1 1 1 rg BT /F2 10 Tf 1 0 0 1 ' + fmt(M_L + 4.2) + ' ' + fmt(PAGE_H - 48.2) + ' Tm (+) Tj ET');
-    this.textLine('ChartScribe', M_L + 19, PAGE_H - 48.2, 11, true, INK);
+    this.textLine('ChartCadet', M_L + 19, PAGE_H - 48.2, 11, true, INK);
     var tag = 'DE-IDENTIFIED DRAFT';
     this.textLine(tag, PAGE_W - M_R - measure(tag, 7.3, true), PAGE_H - 48.2, 7.3, true, GRAY);
     this.op(fmt(M_L) + ' ' + fmt(PAGE_H - 57) + ' m ' + fmt(PAGE_W - M_R) + ' ' + fmt(PAGE_H - 57) + ' l 1.1 w ' + TEAL_BRIGHT.join(' ') + ' RG S');
@@ -394,7 +401,7 @@
     bodies[2] = '<< /Type /Pages /Count ' + n + ' /Kids [' + kids.join(' ') + '] >>';
     bodies[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
     bodies[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
-    bodies[5] = '<< /Title (' + esc(toWinAnsi(title || 'ChartScribe')) + ') /Creator (ChartScribe) /Producer (ChartScribe PDF) >>';
+    bodies[5] = '<< /Title (' + esc(toWinAnsi(title || 'ChartCadet')) + ') /Creator (ChartCadet) /Producer (ChartCadet PDF) >>';
 
     pages.forEach(function (pg, idx) {
       var pageId = 6 + 2 * idx;
@@ -435,7 +442,7 @@
       b.textLine('Nothing to print yet.', M_L, b.y, 11, false, GRAY);
     }
     b.finish();
-    var title = opts.title || (parts[0] && parts[0].title) || 'ChartScribe';
+    var title = opts.title || (parts[0] && parts[0].title) || 'ChartCadet';
     return assemble(b.pages, title);
   }
 

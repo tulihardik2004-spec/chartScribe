@@ -1,4 +1,4 @@
-/* ChartScribe privacy helpers — best-effort removal of obvious patient identifiers from free text
+/* ChartCadet privacy helpers — best-effort removal of obvious patient identifiers from free text
    before it is sent to Gemini or saved to history. Works in Node and in the browser (file:// too).
    This is a safety net, not a guarantee: the app never asks for a patient name, and users are told
    not to type identifiers. It deliberately only catches high-confidence patterns. */

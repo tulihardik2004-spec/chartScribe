@@ -1,6 +1,6 @@
-# ChartScribe — clean chart notes from rough notes
+# ChartCadet — from rough notes to rounds-ready charts
 
-A privacy-first web app: type messy clinical notes — or attach a photo or PDF of them — and get editable **SOAP notes**, a **differential & workup guide** right beside the note, a **referral letter** and a **discharge summary**. The guide gives ranked differentials, red flags, questions to ask the patient, signs & symptoms to check, and initial workup. Gemini reads attachments, structures the notes and builds the guide; a built-in rule engine always works as a fallback for typed notes.
+A privacy-first web app built for medical students and new doctors: type messy clinical notes — or attach a photo or PDF of them — and get editable **SOAP notes**, a **differential & workup guide** right beside the note, a **referral letter** and a **discharge summary**. The guide gives ranked differentials, red flags, questions to ask the patient, signs & symptoms to check, and initial workup. Gemini reads attachments, structures the notes and builds the guide; a built-in rule engine always works as a fallback for typed notes.
 
 **Privacy by design:** there is no patient-name field anywhere, outputs and saved notes are de-identified (age and sex only), and obvious identifiers typed or transcribed into the notes are automatically replaced before anything is sent or saved. See [Privacy & de-identification](#privacy--de-identification).
 
@@ -19,7 +19,7 @@ A privacy-first web app: type messy clinical notes — or attach a photo or PDF 
 
 ## Privacy & de-identification
 
-ChartScribe is built to handle **de-identified** notes only. It reduces the chance of patient identifiers entering the notes, the outputs, the AI request or saved history:
+ChartCadet is built to handle **de-identified** notes only. It reduces the chance of patient identifiers entering the notes, the outputs, the AI request or saved history:
 
 - **No patient-name field.** The form asks only for age and visit type. Notes headers show age/sex only: `Patient: 34 years, female`, referral `Re: 34-year-old male`, discharge `Patient: 52 years, male`. History items are titled by their assessment, not a name.
 - **Automatic identifier filter (`privacy.js`).** Before notes are sent to Gemini, saved, or reused for the guide, high-confidence patterns are replaced and the notes box is updated:
@@ -36,11 +36,11 @@ ChartScribe is built to handle **de-identified** notes only. It reduces the chan
 - **Hardening headers:** `Content-Security-Policy` (self + Google Gemini only, no inline scripts), `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex, nofollow` and `Permissions-Policy` on every server response. `.env`, `server.js`, tests and config files are never served.
 - **Draft disclaimers** appear under the output and in the footer: outputs are drafts to verify, not medical advice or a diagnosis.
 
-> **Important:** These are product-level privacy safeguards, not a legal certification. Whether your use complies with HIPAA, UK GDPR, the EU AI Act, medical-device rules or local law depends on how and where you deploy it, your agreements with Google and your clinical governance. ChartScribe is a documentation and learning aid, not a regulated medical device or a substitute for clinical judgment. Before using it with real patient data, get local legal/compliance advice and put appropriate contracts and policies in place.
+> **Important:** These are product-level privacy safeguards, not a legal certification. Whether your use complies with HIPAA, UK GDPR, the EU AI Act, medical-device rules or local law depends on how and where you deploy it, your agreements with Google and your clinical governance. ChartCadet is a documentation and learning aid, not a regulated medical device or a substitute for clinical judgment. Before using it with real patient data, get local legal/compliance advice and put appropriate contracts and policies in place.
 
 ## Sharing it with others (demo mode)
 
-When people open ChartScribe through `server.js` (http/https), the app runs in **demo mode**:
+When people open ChartCadet through `server.js` (http/https), the app runs in **demo mode**:
 
 - **AI is locked to the site.** Visitors see a static **AI: Gemini** status; there is no AI settings button, no key field, no model picker, and any old browser key is ignored. Only the server's `GEMINI_API_KEY` and `GEMINI_MODEL` are used. (Double-clicking `index.html` on your own copy still opens the settings so you can test with your own key.)
 - **Histories are private by default.** Saved notes live only in each visitor's own browser (`localStorage`) — the server never receives or stores saved notes, so nobody can see anyone else's history. The history drawer says so. Each visitor's notes stay on their device/browser; clearing site data removes them, and they don't sync between devices. (If two people share one browser profile, they share that browser's history.)
@@ -59,7 +59,7 @@ When people open ChartScribe through `server.js` (http/https), the app runs in *
 2. **Same Wi-Fi:** run `HOST=0.0.0.0 node server.js` (PowerShell: `$env:HOST='0.0.0.0'; node server.js`) and share `http://<your-LAN-IP>:8080`. Only for people on your network; Windows Firewall may ask for permission.
 3. **Stable public URL (deploy):** push this folder to a Git repo and deploy it as a Node web service — zero build step, `npm start` / `node server.js`.
    - **Render:** New → Blueprint and pick the repo (it reads `render.yaml`), or New → Web Service with start command `node server.js` and health check `/api/health`. Set `GEMINI_API_KEY` in the dashboard (never commit `.env`), optionally `GEMINI_MODEL` and `AI_RATE_LIMIT`.
-   - **Railway / Heroku-style / Fly.io:** works as-is with `PORT` set by the platform; the `Dockerfile` is ready for container hosts (`docker build -t chartscribe . && docker run -p 8080:8080 -e GEMINI_API_KEY=... chartscribe`). When `PORT` is set, the server listens on `0.0.0.0`.
+   - **Railway / Heroku-style / Fly.io:** works as-is with `PORT` set by the platform; the `Dockerfile` is ready for container hosts (`docker build -t chartcadet . && docker run -p 8080:8080 -e GEMINI_API_KEY=... chartcadet`). When `PORT` is set, the server listens on `0.0.0.0`.
    - Put a spending cap on the Gemini key before sharing publicly. Free-tier keys can hit quota if several testers generate notes at once; the app shows a friendly message or falls back to built-in rules.
 
 ## What's included
@@ -72,15 +72,16 @@ When people open ChartScribe through `server.js` (http/https), the app runs in *
 | Rough notes → SOAP / Referral / Discharge (fallback, no AI, de-identified headers) | `parser.js` |
 | Identifier filter (names, IDs, DOB, phone, email, address) + legacy-history cleanup | `privacy.js`, `app.js`, `server.js` |
 | UI: generation, tabs, formatted copy, print preview / PDF, HTML export, history drawer, AI settings | `app.js`, `index.html`, `styles.css` |
+| Interface language selector: English + Romanian UI, document headings and messages | `i18n.js`, `app.js`, `index.html` |
 | Optional local server + Gemini proxy (`/api/structure`, `/api/guide`, `/api/extract`), demo-mode lock, per-IP rate limit and security headers | `server.js` |
 | Demo trial: 5 free notes, then generation stops (no payment/upgrade) | `app.js` |
 | Deploy files (`Dockerfile`, `.dockerignore`, `render.yaml`) | repo root |
-| Tests (no key or network needed) | `npm test` → 10 parser, 6 privacy, 23 Gemini, 11 server |
+| Tests (no key or network needed) | `npm test` → 10 parser, 6 privacy, 6 PDF, 24 Gemini, 11 server, 6 i18n |
 
 ## Copy, print & export
 
 - **Copy** copies the **active tab** as both plain text and rich HTML, so pasting into Word, Google Docs, email or a notes app keeps the title, headings, bullet lists and bold labels. If the browser blocks clipboard access, plain-text copy is tried, and if that is blocked too a small dialog shows the text already selected so you can press **Ctrl+C** (or long-press → Copy).
-- **Print / Save PDF** opens a **print preview** with a clean, formatted document (ChartScribe header, patient header with age/sex only, headings, lists, likelihood tags and a “de-identified draft” footer):
+- **Print / Save PDF** opens a **print preview** with a clean, formatted document (ChartCadet header, patient header with age/sex only, headings, lists, likelihood tags and a “de-identified draft” footer):
   - **This tab** — just the tab you were on (SOAP Note, Differentials, Questions to Ask, Signs & Symptoms, Initial Workup, Referral Letter or Discharge Summary).
   - **Full chart** — every available part in order (SOAP → Differentials → Questions → Signs & Symptoms → Workup → Referral Letter → Discharge Summary), each starting on a new page when printed.
   - Buttons: **Download PDF** (saves a real PDF file), **Print** (opens the browser print dialog), and **Copy text** (copies the selected scope, formatted).
@@ -105,12 +106,18 @@ For medical students and doctors who want a systematic bedside checklist, each G
 
 | Tab | What it gives you |
 |---|---|
-| **Differentials** | 4–6 ranked diagnoses with a *Most likely / Likely / Possible / Can't-miss* tag, why each fits the notes, and the features that would confirm or exclude it — with the **Rule out first** red-flag strip at the top. |
+| **Differentials** | 4–6 ranked diagnoses with a *Most likely / Likely / Possible / Can't-miss* tag, why each fits the notes, and the features that would confirm or exclude it — with the **Rule out first** red-flag strip at the top. When a patient location (city/country) is entered, a **Local context** note explains how local epidemiology shaped the differential. |
 | **Questions to Ask** | 12+ specific history questions grouped by topic (onset, radiation, associated symptoms, risk factors, meds…), each with what a positive answer suggests. Tick them off as you ask. |
 | **Signs & Symptoms** | 15+ examination signs and symptoms grouped by body system, each labelled *Sign* or *Symptom* with its clinical relevance. |
 | **Initial Workup** | 4–8 suggested bedside tests, labs and imaging with a one-line reason. |
 
 The guide is generated in the background right after the SOAP note (so the note appears first), can be refreshed with **Refresh guide** after you edit the SOAP sections, is saved with the note in history, and **Copy** / **Print** act on whichever tab is open. It requires Gemini; if Gemini fails the notes fall back to built-in rules and the guide tabs offer a retry.
+
+**Patient location (city, country) — optional, guide-aware.** Entering a city and country (never a street address) adds location context to the guide prompt: Gemini is asked to weigh infections endemic to that area, environmental/occupational/seasonal exposures and locally common conditions when ranking differentials, suggesting questions/checks and choosing initial workup — and to fill a short **Local context** note shown at the top of the Differentials tab (also included in print, PDF and copy output). The location is saved with history, included as "Location" in printed/PDF document headers, and scrubbed like other free text on the server. It only changes the Gemini reasoning guide; the built-in rule engine ignores it. The three demo cases pre-fill Bengaluru (India), Manila (Philippines) and Cape Town (South Africa) to show the effect.
+
+**Note language — optional (English by default).** The *Note language* selector in the form offers 16 Latin-script languages (Deutsch, Română, Español, Français, Italiano, Português, Nederlands, Polski, Türkçe, Čeština, Magyar, Svenska, Dansk, Norsk, Suomi, English). When a non-English language is chosen, the structure prompt asks Gemini to write every SOAP item in that language and the guide prompt asks for all guide prose (red flags, differentials, questions, checks, workup, local context) in that language, while keeping the JSON field names and likelihood enum values in English so parsing still works. The referral letter and discharge summary are local templates and stay in English, with the translated SOAP content slotted in. The language is saved with history and restored when you reopen a note. Print output handles any language via the browser; the built-in PDF generator uses Helvetica/WinAnsi, so accented Latin letters stay readable (with ASCII fallback for letters WinAnsi lacks, e.g. ș, ț, ğ, ł) while non-Latin scripts would print as `?` in downloaded PDFs. The server only accepts languages from the built-in list, which also stops arbitrary text being injected through the language field. The built-in rule fallback (no Gemini) always produces English.
+
+**Interface language — English (default) or Română.** The globe selector in the top bar switches the app's own interface instantly, without reload: hero copy, form labels and hints, demo chips, tabs, empty states, buttons, toasts, errors, history drawer, AI/print/copy modals, privacy note, footer, and the generated print/PDF preview headings and document footer. The choice is stored in `localStorage` (`chartcadet.uiLang`) and restored on the next visit. `i18n.js` holds the Romanian dictionary keyed by the English source strings; dynamic strings go through `ChartI18n.t('English source', {placeholders})` and static markup is translated by `ChartI18n.applyStatic(lang)`. It is independent of **Note language** (what Gemini writes into the note) — for example, you can read the interface in Romanian while generating notes in English or German. Adding another language later means adding its dictionary, an option in the `#uiLang` select and (optionally) HTML blocks in `i18n.js`. The referral and discharge letter templates, plus built-in-rule SOAP text exports, remain English for now. AI error messages returned from Gemini are shown verbatim in English.
 
 ## How the AI works
 

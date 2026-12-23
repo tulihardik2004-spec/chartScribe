@@ -1,4 +1,4 @@
-/* ChartScribe × Google Gemini — turns rough notes into structured SOAP sections
+/* ChartCadet × Google Gemini — turns rough notes into structured SOAP sections
    using the Gemini Interactions API with a JSON-schema response.
    Browser: window.ChartGemini (requires ChartParser). Node: module.exports = factory(require('./parser.js')). */
 (function (root, factory) {
@@ -10,6 +10,10 @@
   var API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
   var DEFAULT_MODEL = 'gemini-helium';
   var TIMEOUT_MS = 90000;
+
+  /* Latin-script output languages offered in the UI (the built-in PDF font can render these;
+     other scripts still print correctly and fall back to ASCII in downloaded PDFs). */
+  var LANGUAGES = ['English', 'Deutsch', 'Română', 'Español', 'Français', 'Italiano', 'Português', 'Nederlands', 'Polski', 'Türkçe', 'Čeština', 'Magyar', 'Svenska', 'Dansk', 'Norsk', 'Suomi'];
 
   var MODELS = [
     { id: 'gemini-helium', label: 'Gemini Helium — recommended, fast & efficient' },
@@ -112,6 +116,10 @@
           },
           required: ['test', 'why']
         }
+      },
+      localContext: {
+        type: 'string',
+        description: 'If a patient location (city/country) is given: 1 to 2 sentences on how local epidemiology or exposures shaped the differential, questions, checks or workup (e.g. endemic infections, seasonal or environmental risks, locally common conditions). Empty string when no location is given or nothing local changes the reasoning.'
       }
     },
     required: ['redFlags', 'differentials', 'questions', 'checks', 'investigations']
@@ -147,11 +155,14 @@
     lines.push('- plan: each medication with its dose/route/frequency as its own item; then tests, advice, referrals and follow-up.');
     lines.push('- Each item is one short standalone line without a bullet character or section label.');
     lines.push('- If a section has no content in the notes, return an empty array for it.');
+    var soapLang = meta.language && !/^english$/i.test(String(meta.language).trim()) ? String(meta.language).trim() : '';
+    if (soapLang) lines.push('- Write every SOAP item in ' + soapLang + '. Translate the prose, but keep the JSON field names as defined in the schema, stay faithful to the notes, and keep standard clinical abbreviations and medication names unchanged.');
     lines.push('- Respond with only the JSON object matching the schema.');
     lines.push('');
     var ctx = [];
     if (meta.age) ctx.push('age: ' + meta.age);
     if (meta.visitType) ctx.push('visit type: ' + meta.visitType);
+    if (meta.location) ctx.push('location: ' + meta.location);
     if (ctx.length) {
       lines.push('Patient context (for reference only, do not repeat it): ' + ctx.join(', '));
       lines.push('');
@@ -176,6 +187,10 @@
     lines.push('- questions: write at least 12 specific history questions a clinician would actually ask this patient, grouped under short category labels. State what a positive answer would suggest.');
     lines.push("- checks: list at least 15 essential signs and symptoms to check, grouped by body system, always including vitals and a focused exam for both the leading and the can't-miss diagnoses. Cover every body system relevant to the differentials. Label each as sign or symptom and give its relevance in one short phrase.");
     lines.push('- investigations: 4 to 8 initial bedside tests, labs or imaging, each with a one-line reason.');
+    lines.push("- Location & local epidemiology: when a patient location (city/country) is given, take it into account throughout. Consider infections endemic to that area, environmental, occupational or seasonal exposures, and locally common conditions when ranking differentials, writing questions and checks, and choosing initial investigations. Note the local link briefly in the relevant rationale or why. Do not add exotic diseases that do not fit the documented findings, and never assume travel or exposure the notes do not support. When no location is given, reason without geography.");
+    lines.push('- localContext: 1 to 2 sentences summarising how the location shaped your reasoning (or an empty string when no location is given or nothing local changes it).');
+    var guideLang = meta.language && !/^english$/i.test(String(meta.language).trim()) ? String(meta.language).trim() : '';
+    if (guideLang) lines.push('- Write all guide prose in ' + guideLang + ': every red flag, differential name, rationale, distinguishing feature, question, lookFor, check finding, why, investigation test, why and localContext. Keep the JSON field names and the likelihood enum values exactly as defined in the schema (in English), and keep standard clinical abbreviations and medication names unchanged.');
     lines.push('- Keep every line specific to this case. No textbook filler and no generic advice such as "full history and examination".');
     lines.push('- Use plain clinical language suitable for a medical student or junior doctor.');
     lines.push('- Respond with only the JSON object matching the schema.');
@@ -183,6 +198,7 @@
     var ctx = [];
     if (meta.age) ctx.push('age: ' + meta.age);
     if (meta.visitType) ctx.push('visit type: ' + meta.visitType);
+    if (meta.location) ctx.push('location: ' + meta.location);
     if (ctx.length) { lines.push('Patient context (for reference only, do not repeat it): ' + ctx.join(', ')); lines.push(''); }
     if (soap && typeof soap === 'object') {
       var soapLines = [];
@@ -400,6 +416,7 @@
       questions: questions,
       checks: checks,
       investigations: investigations,
+      localContext: cleanStr(obj.localContext || obj.local_context || obj.epidemiology || obj.locationContext),
       isEmpty: total === 0,
       engine: 'gemini',
       model: opts.model || DEFAULT_MODEL
@@ -614,7 +631,7 @@
       rawText = await res.text();
     } catch (e) {
       if (e && e.name === 'AbortError') throw GeminiError('The local server took too long to respond. Try again.', 'timeout');
-      throw GeminiError('Could not reach the local ChartScribe server. Is "node server.js" still running?', 'network');
+      throw GeminiError('Could not reach the local ChartCadet server. Is "node server.js" still running?', 'network');
     } finally {
       if (timer) clearTimeout(timer);
     }
@@ -694,6 +711,7 @@
     parseGuideOutput: parseGuideOutput,
     buildPrompt: buildPrompt,
     buildGuidePrompt: buildGuidePrompt,
+    LANGUAGES: LANGUAGES,
     buildExtractPrompt: buildExtractPrompt,
     EXTRACT_INSTRUCTIONS: EXTRACT_INSTRUCTIONS,
     errorFromResponse: errorFromResponse,
