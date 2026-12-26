@@ -195,6 +195,7 @@
     updateOutputEngine();
     switchTab(state.activeTab);
     ['soapS', 'soapO', 'soapA', 'soapP', 'referralText', 'dischargeText'].forEach(function (id) { grow($(id)); });
+    renderOutputAttachments();
   }
 
   function switchTab(tab) {
@@ -214,6 +215,7 @@
     $('outputBody').classList.toggle('hidden', !showBody);
     $('outputEmpty').classList.toggle('hidden', showBody);
     $('outputActions').classList.toggle('hidden', !state.parsed);
+    if ($('outputAttachments')) $('outputAttachments').classList.toggle('hidden', !state.parsed || !(state.caseAttachments && state.caseAttachments.length));
     if (tab === 'referral') grow($('referralText'));
     if (tab === 'discharge') grow($('dischargeText'));
     if (guideTab) renderGuide();
@@ -627,6 +629,20 @@
         '<span class="att-size">' + escapeHtml(formatBytes(a.size)) + escapeHtml(it.kept ? t(' · kept with this visit') : t(' · read by Gemini')) + '</span></span>' +
         '<button type="button" class="att-remove" data-remove-att="' + escapeHtml(a.id) + '" aria-label="' + t('Remove {name}', { name: escapeHtml(a.name) }) + '">×</button></div>';
     }).join('');
+    renderOutputAttachments();
+  }
+
+  function renderOutputAttachments() {
+    var box = $('outputAttachments');
+    if (!box) return;
+    var atts = (state.caseAttachments || []).filter(function (a) { return a && a.id; });
+    var show = !!state.parsed && atts.length > 0;
+    box.classList.toggle('hidden', !show);
+    if (!show) { box.innerHTML = ''; return; }
+    atts.forEach(function (a) { if (!vaultRuntime[a.id]) vaultRuntime[a.id] = a; });
+    var label = state.currentId ? t('Kept with this visit') : t('Read by Gemini — kept when you save');
+    box.innerHTML = '<span class="output-atts-label">' + escapeHtml(label) + '</span>' +
+      '<div class="case-att-row">' + atts.map(function (a) { return attChipHtml(a); }).join('') + '</div>';
   }
 
   function removeAttachment(id) {
@@ -636,6 +652,7 @@
     if (wasKept && state.currentId) {
       vaultDeleteRecord(id).catch(function () {});
       delete vaultRuntime[id];
+      if ($('historyDrawer') && !$('historyDrawer').classList.contains('hidden')) renderHistory();
     }
     renderAttachments();
   }
@@ -772,6 +789,7 @@
     });
     if (atts.length) vaultReplaceVisit(rec.id, rec.caseId, atts).catch(function () {});
     else if (state.visitVaultLoaded) vaultDeleteByVisit(rec.id).catch(function () {});
+    renderOutputAttachments();
   }
 
   function appendTextToNotes(text) {
@@ -1900,6 +1918,7 @@
           '<h3>' + title + '</h3>' +
           '<div class="history-meta">' + escapeHtml(info) + '</div>' +
           '<p class="history-preview">' + escapeHtml(scrubText(preview).text) + '</p>' +
+          '<div class="history-atts hidden" data-key="' + escapeHtml(g.key) + '"></div>' +
           '<div class="history-actions">' +
             '<button class="btn ghost" type="button" data-action="open" data-id="' + escapeHtml(latest.id) + '">' + t('Open latest') + '</button>' +
             (g.caseId ? '<button class="btn ghost" type="button" data-action="followup" data-case="' + escapeHtml(g.caseId) + '">' + t('Add follow-up') + '</button>' : '') +
@@ -1910,6 +1929,32 @@
         '</article>'
       );
     }).join('');
+    fillHistoryAttachments(list, groups);
+  }
+
+  var historyAttSeq = 0;
+
+  function fillHistoryAttachments(list, groups) {
+    var ids = [];
+    groups.forEach(function (g) { g.records.forEach(function (r) { ids.push(r.id); }); });
+    if (!ids.length) return;
+    var seq = ++historyAttSeq;
+    vaultGetByVisits(ids).then(function (map) {
+      if (seq !== historyAttSeq) return;
+      var slots = list.querySelectorAll('.history-atts');
+      for (var i = 0; i < slots.length; i++) {
+        var el = slots[i];
+        var key = el.getAttribute('data-key');
+        var group = null;
+        for (var j = 0; j < groups.length; j++) if (groups[j].key === key) { group = groups[j]; break; }
+        if (!group) continue;
+        var atts = [];
+        group.records.forEach(function (r) { (map[r.id] || []).forEach(function (a) { atts.push(a); }); });
+        if (!atts.length) continue;
+        el.innerHTML = '<div class="case-att-row">' + atts.map(function (a) { return attChipHtml(a); }).join('') + '</div>';
+        el.classList.remove('hidden');
+      }
+    }).catch(function () {});
   }
 
   function deleteCase(key) {
@@ -2177,17 +2222,20 @@
       hits.slice(0, 6).map(function (h) { return '- [' + h.when + '] ' + h.line; }).join('\n');
   }
 
+  function attChipHtml(a, rec) {
+    var thumb = a.kind === 'image' && a.previewUrl
+      ? '<img class="case-att-thumb" src="' + a.previewUrl + '" alt="">'
+      : '<span class="att-icon ' + (a.kind === 'document' ? 'pdf' : 'img') + '">' + (a.kind === 'document' ? 'PDF' : 'IMG') + '</span>';
+    return '<span class="case-att-chip">' +
+      '<button class="case-att-btn" type="button" data-att-view="' + escapeHtml(a.id) + '" title="' + escapeHtml(t('View attachment')) + '">' + thumb +
+      '<span class="case-att-name">' + escapeHtml(a.name) + '</span></button>' +
+      (rec ? '<button class="att-remove" type="button" data-att-del="' + escapeHtml(a.id) + '" data-visit="' + escapeHtml(rec.id) + '" aria-label="' + escapeHtml(t('Remove attachment')) + '">×</button>' : '') +
+      '</span>';
+  }
+
   function caseAttachmentRow(rec, atts) {
     if (!atts || !atts.length) return '';
-    return '<div class="case-att-row">' + atts.map(function (a) {
-      var thumb = a.kind === 'image' && a.previewUrl
-        ? '<img class="case-att-thumb" src="' + a.previewUrl + '" alt="">'
-        : '<span class="att-icon ' + (a.kind === 'document' ? 'pdf' : 'img') + '">' + (a.kind === 'document' ? 'PDF' : 'IMG') + '</span>';
-      return '<span class="case-att-chip">' +
-        '<button class="case-att-btn" type="button" data-att-view="' + escapeHtml(a.id) + '" title="' + escapeHtml(t('View attachment')) + '">' + thumb +
-        '<span class="case-att-name">' + escapeHtml(a.name) + '</span></button>' +
-        '<button class="att-remove" type="button" data-att-del="' + escapeHtml(a.id) + '" data-visit="' + escapeHtml(rec.id) + '" aria-label="' + escapeHtml(t('Remove attachment')) + '">×</button></span>';
-    }).join('') + '</div>';
+    return '<div class="case-att-row">' + atts.map(function (a) { return attChipHtml(a, rec); }).join('') + '</div>';
   }
 
   function renderCaseTimeline(records, attMap) {
@@ -2291,6 +2339,7 @@
       renderAttachments();
     }
     refreshCaseTimeline();
+    if ($('historyDrawer') && !$('historyDrawer').classList.contains('hidden')) renderHistory();
     toast(t('Attachment removed'));
   }
 
@@ -2630,6 +2679,8 @@
     $('closeDrawerBtn').addEventListener('click', closeDrawer);
     $('drawerBackdrop').addEventListener('click', closeDrawer);
     $('historyList').addEventListener('click', function (e) {
+      var view = e.target.closest ? e.target.closest('[data-att-view]') : null;
+      if (view) { openAttViewer(view.getAttribute('data-att-view')); return; }
       var btn = e.target.closest ? e.target.closest('button[data-action]') : null;
       if (!btn) return;
       var id = btn.getAttribute('data-id');
@@ -2648,6 +2699,12 @@
       var del = e.target.closest ? e.target.closest('[data-att-del]') : null;
       if (del) removeVaultAttachment(del.getAttribute('data-att-del'), del.getAttribute('data-visit'));
     });
+    if ($('outputAttachments')) {
+      $('outputAttachments').addEventListener('click', function (e) {
+        var view = e.target.closest ? e.target.closest('[data-att-view]') : null;
+        if (view) openAttViewer(view.getAttribute('data-att-view'));
+      });
+    }
     $('closeAttViewerBtn').addEventListener('click', closeAttViewer);
     $('attViewerCloseBtn').addEventListener('click', closeAttViewer);
     $('attViewerModal').addEventListener('click', function (e) { if (e.target === this) closeAttViewer(); });

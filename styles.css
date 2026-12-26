@@ -1125,3 +1125,10 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); backgr
 .att-viewer-img { display: block; max-width: 100%; max-height: 60vh; margin: 0 auto; border-radius: 12px; border: 1px solid #f3e2c7; background: #ffffff; }
 .att-viewer-note { margin: 0; padding: 14px; border: 1px dashed #ead9c2; border-radius: 12px; color: #7c5533; background: #fffbf2; font-size: 13.5px; }
 .att-viewer .doc-actions a.btn { text-decoration: none; }
+
+/* friendly attachment shortcuts: kept-file strip under the result + History card chips */
+.output-atts { margin: 12px 0 10px; padding: 10px 12px; border: 1px solid #f3e2c7; border-radius: 12px; background: #fff8ee; }
+.output-atts-label { display: block; font-size: 11.5px; font-weight: 700; letter-spacing: .02em; color: #9a3412; }
+.output-atts .case-att-row { margin-top: 7px; }
+.history-atts { margin-top: 8px; }
+.history-item:hover .case-att-chip { background: #fffdf9; }

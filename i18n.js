@@ -232,6 +232,8 @@
     "Download": 'Descarcă',
     "stored in this browser with this visit": 'stocat în acest browser cu această vizită',
     "No preview here — open or download this file to view it.": 'Fără previzualizare aici — deschide sau descarcă fișierul pentru a-l vedea.',
+    "Kept with this visit": 'Păstrate cu această vizită',
+    "Read by Gemini — kept when you save": 'Citite de Gemini — păstrate când salvezi',
 
     /* dynamic: generate */
     "Type some rough notes first, or attach an image or file": 'Scrie mai întâi câteva note brute sau atașează o imagine ori un fișier',
@@ -351,12 +353,14 @@
     "What are case codes?": 'Ce sunt codurile de caz?',
     "How do I add a follow-up visit?": 'Cum adaug o vizitare de urmărire?',
     "Can I ask the AI about a case?": 'Pot să întreab despre un caz?',
+    "Can I attach an ECG, report or photo to a visit?": 'Pot atașa un ECG, un rezultat de analiză sau o poză la o vizită?',
     "How do I get a PDF?": 'Cum obții un fișier PDF?',
     "ChartCadet turns de-identified rough clinical notes into clean SOAP notes, a differential and workup guide, referral letters and discharge summaries.": 'ChartCadet transformă notițele brute, anonimizate, în note SOAP clare, un ghid de diferențial și planificare, scrisuri de referal și rezumate de încădere.',
     "15 free notes, then the demo trial is complete. Access codes give unlimited notes.": '15 note gratuite, apoi demonstrația este completată. Codurile de acces oferă note nelimitate.',
     "A case code like CASE-7F3K groups all visits for the same patient. Reuse the code and type only what changed; previous visits are included automatically.": 'Un cod de caz precum CASE-7F3K grupează toate vizitele pentru același pacient. Reutilizează codul și scrie doar ce s-a schimbat; vizitele anterioare sunt incluse automat.',
     "Save a note under a case code, then in History open the case and press Add follow-up, or keep the code and generate a new visit for the same patient.": 'Salvează o notă sub un cod de caz, apoi în Istoric deschide cazul și apasă Adaugă urmărire, sau reține codul și generează o nouă vizitare pentru același pacient.',
     "Yes — open Timeline & Ask in History to see all visits together and ask questions about the case.": 'Da — deschide Cronologie și întrebări (Timeline & Ask) în Istoric pentru a vedea toate vizitele împreună și a întreba despre caz.',
+    "Yes — attach the file (up to 6 files, 12 MB each) and press Generate: Gemini reads it for that note, and the file is kept with that visit. Tap or click its thumbnail in the result, in History, or in Timeline & Ask to open, view or download it again. Attachments are free for everyone and saved only in this browser — never uploaded to our server.": 'Da — atașează fișierul (până la 6 fișiere, 12 MB fiecare) și apasă Generează: Gemini îl citește pentru acea notă, iar fișierul rămâne păstrat cu acea vizită. Atinge sau apasă pe miniatură în rezultat, în Istoric sau în Cronologie și întrebări (Timeline & Ask) ca să-l deschizi, să-l vezi sau să-l descarci din nou. Atașamentele sunt gratuite pentru toți și salvate doar în acest browser — nu sunt încărcate niciodată pe serverul nostru.',
     "Press Download PDF to save a PDF of the current output. For case visits, each visit's SOAP parts are included.": 'Apasă Descarcă PDF pentru a salva un fișier PDF al output-ului curent. Pentru vizitele de caz, fiecare partea SOAP este inclusă.',
     "How are the free notes used?": 'Câte note gratuite folosesc?',
     "Each generated note uses one free note, and asking a question about a case with Gemini uses one too. Saving to history does not use a note.": 'Fiecare notă generată consumă o notă gratuită, iar întrebarea unei întrebări despre un caz cu Gemini consumă și una. Salvarea în istoric nu consumă nicio notă.',
