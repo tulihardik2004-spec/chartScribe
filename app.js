@@ -22,7 +22,7 @@
 
   var state = {
     parsed: null, demographics: { age: '', sex: '' }, date: new Date(), currentId: null, activeTab: 'soap', engine: null,
-    guide: null, guideLoading: false, guideError: '', attachments: [], usage: null
+    guide: null, guideLoading: false, guideError: '', attachments: [], caseAttachments: [], visitVaultLoaded: false, usage: null
   };
   var toastTimer = null;
   var busy = false;
@@ -614,29 +614,164 @@
   function renderAttachments() {
     var list = $('attachList');
     if (!list) return;
-    var atts = state.attachments;
-    list.classList.toggle('hidden', !atts.length);
-    list.innerHTML = atts.map(function (a) {
+    var items = state.caseAttachments.map(function (a) { return { att: a, kept: true }; })
+      .concat(state.attachments.map(function (a) { return { att: a, kept: false }; }));
+    list.classList.toggle('hidden', !items.length);
+    list.innerHTML = items.map(function (it) {
+      var a = it.att;
       var thumb = a.kind === 'image' && a.previewUrl
         ? '<img class="att-thumb" src="' + a.previewUrl + '" alt="">'
         : '<span class="att-icon ' + (a.kind === 'document' ? 'pdf' : 'img') + '">' + (a.kind === 'document' ? 'PDF' : 'IMG') + '</span>';
       return '<div class="att-chip">' + thumb +
         '<span class="att-meta"><span class="att-name">' + escapeHtml(a.name) + '</span>' +
-        '<span class="att-size">' + escapeHtml(formatBytes(a.size)) + escapeHtml(t(' · read by Gemini')) + '</span></span>' +
+        '<span class="att-size">' + escapeHtml(formatBytes(a.size)) + escapeHtml(it.kept ? t(' · kept with this visit') : t(' · read by Gemini')) + '</span></span>' +
         '<button type="button" class="att-remove" data-remove-att="' + escapeHtml(a.id) + '" aria-label="' + t('Remove {name}', { name: escapeHtml(a.name) }) + '">×</button></div>';
     }).join('');
   }
 
   function removeAttachment(id) {
+    var wasKept = state.caseAttachments.some(function (a) { return a.id === id; });
     state.attachments = state.attachments.filter(function (a) { return a.id !== id; });
+    state.caseAttachments = state.caseAttachments.filter(function (a) { return a.id !== id; });
+    if (wasKept && state.currentId) {
+      vaultDeleteRecord(id).catch(function () {});
+      delete vaultRuntime[id];
+    }
     renderAttachments();
   }
 
   function clearAttachments(silent) {
     state.attachments = [];
+    state.caseAttachments = [];
+    state.visitVaultLoaded = false;
     renderAttachments();
     if ($('attachInput')) $('attachInput').value = '';
     if (!silent) toast(t('Attachments removed'));
+  }
+
+  /* ---------- per-visit attachment vault (IndexedDB, this browser only) ---------- */
+
+  var VAULT_DB = 'chartcadet-vault.v1';
+  var vaultDbPromise = null;
+  var vaultRuntime = {}; // att.id -> stored record, used by the case timeline viewer
+
+  function vaultDb() {
+    if (vaultDbPromise) return vaultDbPromise;
+    vaultDbPromise = new Promise(function (resolve, reject) {
+      if (typeof indexedDB === 'undefined') { reject(new Error('no-indexeddb')); return; }
+      var req = indexedDB.open(VAULT_DB, 1);
+      req.onupgradeneeded = function () {
+        var db = req.result;
+        if (!db.objectStoreNames.contains('attachments')) {
+          var store = db.createObjectStore('attachments', { keyPath: 'id' });
+          store.createIndex('visitId', 'visitId', { unique: false });
+        }
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error || new Error('vault-open-failed')); };
+    }).catch(function (e) { vaultDbPromise = null; throw e; });
+    return vaultDbPromise;
+  }
+
+  function vaultReplaceVisit(visitId, caseId, atts) {
+    return vaultDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction('attachments', 'readwrite');
+        var store = tx.objectStore('attachments');
+        var keysReq = store.index('visitId').getAllKeys(visitId);
+        keysReq.onsuccess = function () {
+          keysReq.result.forEach(function (k) { store.delete(k); });
+          atts.forEach(function (a) {
+            store.put({
+              id: a.id, visitId: visitId, caseId: caseId || '', name: a.name || 'attachment',
+              kind: a.kind, mimeType: a.mimeType, size: a.size || 0, data: a.data,
+              previewUrl: a.previewUrl || '', addedAt: new Date().toISOString()
+            });
+          });
+        };
+        tx.oncomplete = function () { resolve(); };
+        tx.onerror = function () { reject(tx.error || new Error('vault-write-failed')); };
+        tx.onabort = function () { reject(tx.error || new Error('vault-write-aborted')); };
+      });
+    });
+  }
+
+  function vaultGetByVisit(visitId) {
+    return vaultDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var req = db.transaction('attachments', 'readonly').objectStore('attachments').index('visitId').getAll(visitId);
+        req.onsuccess = function () {
+          var list = (req.result || []).sort(function (a, b) { return String(a.addedAt).localeCompare(String(b.addedAt)); });
+          list.forEach(function (r) { vaultRuntime[r.id] = r; });
+          resolve(list);
+        };
+        req.onerror = function () { reject(req.error); };
+      });
+    });
+  }
+
+  function vaultGetByVisits(visitIds) {
+    return vaultDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var req = db.transaction('attachments', 'readonly').objectStore('attachments').getAll();
+        req.onsuccess = function () {
+          var want = {};
+          (visitIds || []).forEach(function (id) { want[id] = true; });
+          var map = {};
+          (req.result || []).forEach(function (r) {
+            if (!want[r.visitId]) return;
+            vaultRuntime[r.id] = r;
+            (map[r.visitId] = map[r.visitId] || []).push(r);
+          });
+          Object.keys(map).forEach(function (k) {
+            map[k].sort(function (a, b) { return String(a.addedAt).localeCompare(String(b.addedAt)); });
+          });
+          resolve(map);
+        };
+        req.onerror = function () { reject(req.error); };
+      });
+    });
+  }
+
+  function vaultDeleteByVisit(visitId) {
+    return vaultDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction('attachments', 'readwrite');
+        var store = tx.objectStore('attachments');
+        var keysReq = store.index('visitId').getAllKeys(visitId);
+        keysReq.onsuccess = function () {
+          keysReq.result.forEach(function (k) { delete vaultRuntime[k]; store.delete(k); });
+        };
+        tx.oncomplete = function () { resolve(); };
+        tx.onerror = function () { reject(tx.error); };
+      });
+    });
+  }
+
+  function vaultDeleteRecord(attId) {
+    return vaultDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction('attachments', 'readwrite');
+        tx.objectStore('attachments').delete(attId);
+        tx.oncomplete = function () { delete vaultRuntime[attId]; resolve(); };
+        tx.onerror = function () { reject(tx.error); };
+      });
+    });
+  }
+
+  /* Stores the draft's attachments with its visit record on every save; silently skipped
+     when IndexedDB is unavailable so notes still save exactly as before. */
+  function syncVaultForRecord(rec) {
+    if (!rec) return;
+    var seen = {};
+    var atts = [];
+    state.caseAttachments.concat(state.attachments).forEach(function (a) {
+      if (!a || !a.id || seen[a.id]) return;
+      seen[a.id] = true;
+      atts.push(a);
+    });
+    if (atts.length) vaultReplaceVisit(rec.id, rec.caseId, atts).catch(function () {});
+    else if (state.visitVaultLoaded) vaultDeleteByVisit(rec.id).catch(function () {});
   }
 
   function appendTextToNotes(text) {
@@ -701,6 +836,7 @@
     if (busy) return;
     var raw = scrubNotesField({ clearNote: true });
     var pending = state.attachments.length;
+    var queuedAtts = state.attachments.slice();
     if (!raw && !pending) { toast(t('Type some rough notes first, or attach an image or file')); $('notesInput').focus(); return; }
 
     // Demo trial: stop accepting notes after the 5 free tries (no paid plan).
@@ -823,6 +959,10 @@
     state.demographics = parsed.demographics || { age: '', sex: '' };
     state.date = new Date();
     state.currentId = null;
+    // Attachments read for this new draft stay attached to it and are saved with the visit.
+    state.caseAttachments = attachFailed ? [] : queuedAtts;
+    state.visitVaultLoaded = false;
+    renderAttachments();
     if (!caseCodeFromField()) setCaseCode(newCaseCode());
     guideSeq++;
     state.guide = null;
@@ -1776,7 +1916,13 @@
     var removed = getHistory().filter(function (x) { return (x.caseId || ('single-' + x.id)) === key; });
     var history = getHistory().filter(function (x) { return (x.caseId || ('single-' + x.id)) !== key; });
     save(KEYS.history, history);
-    if (state.currentId && removed.some(function (x) { return x.id === state.currentId; })) state.currentId = null;
+    removed.forEach(function (rec) { vaultDeleteByVisit(rec.id).catch(function () {}); });
+    if (state.currentId && removed.some(function (x) { return x.id === state.currentId; })) {
+      state.currentId = null;
+      state.caseAttachments = [];
+      state.visitVaultLoaded = false;
+      renderAttachments();
+    }
     updateHistoryCount();
     renderHistory();
     var code = getCode();
@@ -1809,6 +1955,7 @@
     $('visitType').value = rec.visitType || 'New visit';
     $('patientLocation').value = rec.location || '';
     setCaseCode(rec.caseId || '');
+    clearAttachments(true);
     if ($('noteLanguage')) {
       var langSel = rec.language || 'English';
       var hasOpt = Array.prototype.some.call($('noteLanguage').options, function (o) { return o.value === langSel; });
@@ -1837,6 +1984,13 @@
     closeDrawer();
     renderOutput();
     toast(t('Note loaded from history'));
+    var openedId = rec.id;
+    vaultGetByVisit(openedId).then(function (atts) {
+      if (state.currentId !== openedId) return;
+      state.caseAttachments = atts;
+      state.visitVaultLoaded = true;
+      renderAttachments();
+    }).catch(function () {});
   }
 
   function sectionsWithBulletsFrom(s) {
@@ -1847,7 +2001,13 @@
   function deleteHistoryItem(id) {
     var history = getHistory().filter(function (x) { return x.id !== id; });
     save(KEYS.history, history);
-    if (state.currentId === id) state.currentId = null;
+    vaultDeleteByVisit(id).catch(function () {});
+    if (state.currentId === id) {
+      state.currentId = null;
+      state.caseAttachments = [];
+      state.visitVaultLoaded = false;
+      renderAttachments();
+    }
     updateHistoryCount();
     renderHistory();
     var code = getCode();
@@ -1916,6 +2076,7 @@
     if (!rec) return;
     upsertLocalHistory(rec);
     pushNoteToServer(rec);
+    syncVaultForRecord(rec);
   }
 
   function refreshHistoryFromServer() {
@@ -2016,6 +2177,32 @@
       hits.slice(0, 6).map(function (h) { return '- [' + h.when + '] ' + h.line; }).join('\n');
   }
 
+  function caseAttachmentRow(rec, atts) {
+    if (!atts || !atts.length) return '';
+    return '<div class="case-att-row">' + atts.map(function (a) {
+      var thumb = a.kind === 'image' && a.previewUrl
+        ? '<img class="case-att-thumb" src="' + a.previewUrl + '" alt="">'
+        : '<span class="att-icon ' + (a.kind === 'document' ? 'pdf' : 'img') + '">' + (a.kind === 'document' ? 'PDF' : 'IMG') + '</span>';
+      return '<span class="case-att-chip">' +
+        '<button class="case-att-btn" type="button" data-att-view="' + escapeHtml(a.id) + '" title="' + escapeHtml(t('View attachment')) + '">' + thumb +
+        '<span class="case-att-name">' + escapeHtml(a.name) + '</span></button>' +
+        '<button class="att-remove" type="button" data-att-del="' + escapeHtml(a.id) + '" data-visit="' + escapeHtml(rec.id) + '" aria-label="' + escapeHtml(t('Remove attachment')) + '">×</button></span>';
+    }).join('') + '</div>';
+  }
+
+  function renderCaseTimeline(records, attMap) {
+    $('caseTimeline').innerHTML = records.map(function (rec, i) {
+      var a = caseSectionsText(rec, ['A']);
+      var s = caseSectionsText(rec, ['S']);
+      var p = caseSectionsText(rec, ['P']);
+      var headline = escapeHtml(scrubText(a[0] || s[0] || 'Saved note').text);
+      var plan = p.length ? '<div class="case-plan">' + escapeHtml(p.join(' · ')) + '</div>' : '';
+      return '<div class="case-visit"><div class="case-visit-head">' + t('Visit') + ' ' + (i + 1) + ' · ' +
+        escapeHtml(formatWhen(rec.savedAt)) + '</div><div class="case-visit-title">' + headline + '</div>' + plan +
+        caseAttachmentRow(rec, attMap && attMap[rec.id]) + '</div>';
+    }).join('');
+  }
+
   function openCase(caseId) {
     var records = caseRecords(caseId);
     if (!records.length) return;
@@ -2024,17 +2211,87 @@
     var desc = [first.age ? first.age + t(' y') : '', records.length === 1 ? t('{n} visit', { n: 1 }) : t('{n} visits', { n: records.length })]
       .filter(Boolean).join(' · ');
     $('caseTitle').textContent = caseId + (desc ? ' — ' + desc : '');
-    $('caseTimeline').innerHTML = records.map(function (rec, i) {
-      var a = caseSectionsText(rec, ['A']);
-      var s = caseSectionsText(rec, ['S']);
-      var p = caseSectionsText(rec, ['P']);
-      var headline = escapeHtml(scrubText(a[0] || s[0] || 'Saved note').text);
-      var plan = p.length ? '<div class="case-plan">' + escapeHtml(p.join(' · ')) + '</div>' : '';
-      return '<div class="case-visit"><div class="case-visit-head">' + t('Visit') + ' ' + (i + 1) + ' · ' +
-        escapeHtml(formatWhen(rec.savedAt)) + '</div><div class="case-visit-title">' + headline + '</div>' + plan + '</div>';
-    }).join('');
     $('caseAskAnswer').textContent = '';
+    renderCaseTimeline(records, {});
     $('caseModal').classList.remove('hidden');
+    vaultGetByVisits(records.map(function (r) { return r.id; })).then(function (map) {
+      if (activeCaseId === caseId) renderCaseTimeline(caseRecords(caseId), map);
+    }).catch(function () {});
+  }
+
+  function refreshCaseTimeline() {
+    if (!activeCaseId) return;
+    var caseId = activeCaseId;
+    vaultGetByVisits(caseRecords(caseId).map(function (r) { return r.id; })).then(function (map) {
+      if (activeCaseId === caseId) renderCaseTimeline(caseRecords(caseId), map);
+    }).catch(function () {});
+  }
+
+  /* ---------- attachment viewer (files kept with a case visit) ---------- */
+
+  var viewerBlobUrl = '';
+
+  function dataUrlToBlobUrl(dataUrl) {
+    try {
+      var s = String(dataUrl || '');
+      var comma = s.indexOf(',');
+      if (comma < 0) return '';
+      var head = s.slice(0, comma);
+      var body = s.slice(comma + 1);
+      var mimeMatch = /^data:([^;,]+)/.exec(head);
+      var mime = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
+      var raw = /;base64/i.test(head) ? atob(body) : decodeURIComponent(body);
+      var bytes = new Uint8Array(raw.length);
+      for (var i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+      return URL.createObjectURL(new Blob([bytes], { type: mime }));
+    } catch (e) { return ''; }
+  }
+
+  function openAttViewer(attId) {
+    var att = vaultRuntime[attId];
+    if (!att) return;
+    if (viewerBlobUrl) { try { URL.revokeObjectURL(viewerBlobUrl); } catch (e) {} viewerBlobUrl = ''; }
+    $('attViewerTitle').textContent = att.name || t('Attachment');
+    var kindLabel = att.kind === 'document' ? 'PDF' : t('Image');
+    $('attViewerMeta').textContent = kindLabel + ' · ' + formatBytes(att.size || 0) + ' · ' + t('stored in this browser with this visit');
+    var body = $('attViewerBody');
+    if (att.kind === 'image' && att.previewUrl) {
+      body.innerHTML = '<img class="att-viewer-img" src="' + att.previewUrl + '" alt="' + escapeHtml(att.name || '') + '">';
+    } else {
+      body.innerHTML = '<p class="att-viewer-note">' + escapeHtml(t('No preview here — open or download this file to view it.')) + '</p>';
+    }
+    viewerBlobUrl = dataUrlToBlobUrl(att.data);
+    var openBtn = $('attViewerOpen');
+    var dlBtn = $('attViewerDownload');
+    if (viewerBlobUrl) {
+      openBtn.href = viewerBlobUrl;
+      openBtn.classList.remove('hidden');
+      dlBtn.href = viewerBlobUrl;
+      dlBtn.setAttribute('download', att.name || 'attachment');
+      dlBtn.classList.remove('hidden');
+    } else {
+      openBtn.classList.add('hidden');
+      dlBtn.classList.add('hidden');
+    }
+    $('attViewerModal').classList.remove('hidden');
+  }
+
+  function closeAttViewer() {
+    var m = $('attViewerModal');
+    if (m) m.classList.add('hidden');
+    if (viewerBlobUrl) { try { URL.revokeObjectURL(viewerBlobUrl); } catch (e) {} viewerBlobUrl = ''; }
+    if ($('attViewerBody')) $('attViewerBody').innerHTML = '';
+  }
+
+  function removeVaultAttachment(attId, visitId) {
+    vaultDeleteRecord(attId).catch(function () {});
+    delete vaultRuntime[attId];
+    if (state.currentId === visitId) {
+      state.caseAttachments = state.caseAttachments.filter(function (a) { return a.id !== attId; });
+      renderAttachments();
+    }
+    refreshCaseTimeline();
+    toast(t('Attachment removed'));
   }
 
   function closeCaseModal() {
@@ -2109,6 +2366,7 @@
     if (!rec) { toast(t('Nothing to save yet')); return; }
     var caseExisted = getHistory().some(function (x) { return x.caseId === rec.caseId && x.id !== rec.id; });
     var idx = upsertLocalHistory(rec);
+    syncVaultForRecord(rec);
     if (idx >= 0) toast(t('Note updated in history'));
     else if (caseExisted) toast(t('Saved as a new visit under {code} — next time, type only what changed.', { code: rec.caseId }), 5000);
     else toast(t('Saved — your case code is {code}. Reuse it next visit and type only what changed.', { code: rec.caseId }), 6000);
@@ -2384,6 +2642,15 @@
 
     $('closeCaseBtn').addEventListener('click', closeCaseModal);
     $('caseModal').addEventListener('click', function (e) { if (e.target === this) closeCaseModal(); });
+    $('caseTimeline').addEventListener('click', function (e) {
+      var view = e.target.closest ? e.target.closest('[data-att-view]') : null;
+      if (view) { openAttViewer(view.getAttribute('data-att-view')); return; }
+      var del = e.target.closest ? e.target.closest('[data-att-del]') : null;
+      if (del) removeVaultAttachment(del.getAttribute('data-att-del'), del.getAttribute('data-visit'));
+    });
+    $('closeAttViewerBtn').addEventListener('click', closeAttViewer);
+    $('attViewerCloseBtn').addEventListener('click', closeAttViewer);
+    $('attViewerModal').addEventListener('click', function (e) { if (e.target === this) closeAttViewer(); });
     $('caseAskBtn').addEventListener('click', askAboutCase);
     $('caseFollowBtn').addEventListener('click', function () { startFollowUp(); });
     $('caseAskInput').addEventListener('keydown', function (e) {
@@ -2391,7 +2658,10 @@
     });
 
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') { closePrintModal(); closeCopyModal(); closeDrawer(); closeAiModal(); toggleCodeRow(false); closeCaseModal(); }
+      if (e.key === 'Escape') {
+        if (!$('attViewerModal').classList.contains('hidden')) { closeAttViewer(); return; }
+        closePrintModal(); closeCopyModal(); closeDrawer(); closeAiModal(); toggleCodeRow(false); closeCaseModal();
+      }
     });
 
     // Attachments: picker, drag & drop, clipboard paste, remove

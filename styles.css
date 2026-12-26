@@ -1104,3 +1104,24 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); backgr
 .faq-item { padding: 10px 0; border-bottom: 1px solid #f3e2c7; }
 .faq-item h3 { margin: 0 0 4px; font-size: 1em; }
 .faq-item p { margin: 0; color: var(--muted); }
+
+/* per-visit attachment vault: case timeline chips + viewer */
+.case-att-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.case-att-chip {
+  display: inline-flex; align-items: stretch; border: 1px solid #f3e2c7; border-radius: 11px;
+  background: #ffffff; overflow: hidden; max-width: 100%;
+}
+.case-att-btn {
+  display: inline-flex; align-items: center; gap: 7px; padding: 5px 9px 5px 6px;
+  background: transparent; border: 0; cursor: pointer; color: #7c5533; font: inherit; font-size: 12px; font-weight: 600;
+  min-width: 0;
+}
+.case-att-btn:hover { background: #fff3e4; color: #9a3412; }
+.case-att-thumb { width: 30px; height: 30px; object-fit: cover; border-radius: 7px; border: 1px solid #f3e2c7; background: #fff3e4; flex: 0 0 auto; }
+.case-att-chip .att-icon { width: 30px; height: 30px; border-radius: 7px; font-size: 9px; }
+.case-att-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 190px; }
+.case-att-chip .att-remove { width: 30px; height: auto; border-radius: 0; border: 0; border-left: 1px solid #f3e2c7; align-self: stretch; }
+.att-viewer-body { margin: 10px 0 4px; }
+.att-viewer-img { display: block; max-width: 100%; max-height: 60vh; margin: 0 auto; border-radius: 12px; border: 1px solid #f3e2c7; background: #ffffff; }
+.att-viewer-note { margin: 0; padding: 14px; border: 1px dashed #ead9c2; border-radius: 12px; color: #7c5533; background: #fffbf2; font-size: 13.5px; }
+.att-viewer .doc-actions a.btn { text-decoration: none; }

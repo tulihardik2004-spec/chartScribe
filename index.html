@@ -150,7 +150,7 @@
         <button id="attachBtn" class="btn ghost sm attach-btn" type="button" aria-describedby="attachHint">
           <span class="attach-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.4 11.1-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/></svg></span> Add image or file
         </button>
-        <span id="attachHint" class="attach-hint">or drag &amp; drop, or paste a photo — Gemini reads handwriting, letters, labs &amp; PDFs. Photos/PDFs may contain names: they are sent to Gemini with instructions to leave identifiers out of the transcription.</span>
+        <span id="attachHint" class="attach-hint">or drag &amp; drop, or paste a photo — Gemini reads handwriting, letters, labs &amp; PDFs. Photos/PDFs may contain names: they are sent to Gemini with instructions to leave identifiers out of the transcription. Attached files are saved in this browser with the visit.</span>
         <input id="attachInput" type="file" class="hidden" multiple
           accept="image/png,image/jpeg,image/webp,image/heic,image/heif,application/pdf,.pdf,.txt,.md,.csv,text/plain">
       </div>
@@ -260,7 +260,7 @@
       <h2>Saved notes</h2>
       <button id="closeDrawerBtn" class="icon-btn" type="button" aria-label="Close history">×</button>
     </div>
-    <p class="drawer-note">Private to this browser — saved notes stay on this device and are never uploaded or shown to anyone else.</p>
+    <p class="drawer-note">Private to this browser — saved notes and attachments stay on this device and are never uploaded or shown to anyone else.</p>
     <div id="historyList" class="history-list"></div>
   </aside>
 
@@ -280,6 +280,21 @@
         <button id="caseAskBtn" class="btn primary" type="button">Ask AI</button>
       </div>
       <div id="caseAskAnswer" class="case-answer" role="status"></div>
+    </div>
+  </div>
+
+  <!-- ATTACHMENT VIEWER (files kept with a case visit) -->
+  <div id="attViewerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="attViewerTitle">
+    <div class="modal narrow att-viewer">
+      <button id="closeAttViewerBtn" class="icon-btn close" type="button" aria-label="Close attachment">×</button>
+      <h2 id="attViewerTitle">Attachment</h2>
+      <p id="attViewerMeta" class="sub"></p>
+      <div id="attViewerBody" class="att-viewer-body"></div>
+      <div class="doc-actions">
+        <a id="attViewerOpen" class="btn primary" target="_blank" rel="noopener">Open in new tab</a>
+        <a id="attViewerDownload" class="btn ghost">Download</a>
+        <button id="attViewerCloseBtn" class="btn ghost" type="button">Close</button>
+      </div>
     </div>
   </div>
 

@@ -41,7 +41,7 @@
     "Rough notes — no patient identifiers": 'Note brute — fără date care identifică pacientul',
     "e.g. 34F sore throat 3 days, fever 38.4, no cough. BP 118/76 HR 88 temp 38.4. throat red, no exudate. likely viral pharyngitis. paracetamol 500mg prn, fluids, review if fever >3 days": 'ex. 34F durere în gât de 3 zile, febră 38,4, fără tuse. TA 118/76 FC 88 temp 38,4. faringe roșie, fără exudat. probabil faringită virală. paracetamol 500mg la nevoie, lichide, reevaluare dacă febra >3 zile',
     "Add image or file": 'Adaugă imagine sau fișier',
-    "or drag & drop, or paste a photo — Gemini reads handwriting, letters, labs & PDFs. Photos/PDFs may contain names: they are sent to Gemini with instructions to leave identifiers out of the transcription.": 'sau trage și plasează, ori lipește o fotografie — Gemini citește scrisul de mână, scrisori, analize și PDF-uri. Fotografiile/PDF-urile pot conține nume: sunt trimise către Gemini cu instrucțiuni de a omite identificatorii din transcriere.',
+    "or drag & drop, or paste a photo — Gemini reads handwriting, letters, labs & PDFs. Photos/PDFs may contain names: they are sent to Gemini with instructions to leave identifiers out of the transcription. Attached files are saved in this browser with the visit.": 'sau trage și plasează, ori lipește o fotografie — Gemini citește scrisul de mână, scrisori, analize și PDF-uri. Fotografiile/PDF-urile pot conține nume: sunt trimise către Gemini cu instrucțiuni de a omite identificatorii din transcriere. Fișierele atașate sunt salvate în acest browser împreună cu vizita.',
     "Drop to attach": 'Plasează pentru a atașa',
     "Load a demo:": 'Încarcă o demonstrație:',
     "Sore throat": 'Durere în gât',
@@ -219,6 +219,19 @@
     "larger than 12 MB": 'mai mare de 12 MB',
     "maximum {n} image/PDF attachments at once": 'maximum {n} atașamente imagine/PDF deodată',
     "could not read file": 'fișierul nu a putut fi citit',
+
+    /* dynamic: per-visit attachment vault */
+    " · kept with this visit": ' · păstrat cu această vizită',
+    "Attachment": 'Atașament',
+    "Image": 'Imagine',
+    "View attachment": 'Vezi atașamentul',
+    "Remove attachment": 'Elimină atașamentul',
+    "Attachment removed": 'Atașament eliminat',
+    "Close attachment": 'Închide atașamentul',
+    "Open in new tab": 'Deschide într-un tab nou',
+    "Download": 'Descarcă',
+    "stored in this browser with this visit": 'stocat în acest browser cu această vizită',
+    "No preview here — open or download this file to view it.": 'Fără previzualizare aici — deschide sau descarcă fișierul pentru a-l vedea.',
 
     /* dynamic: generate */
     "Type some rough notes first, or attach an image or file": 'Scrie mai întâi câteva note brute sau atașează o imagine ori un fișier',
