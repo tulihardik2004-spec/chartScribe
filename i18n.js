@@ -109,7 +109,7 @@
     /* print/export modal */
     "Close print preview": 'Închide previzualizarea de tipărire',
     "Print & export": 'Tipărește și exportă',
-    "A clean, formatted document — download a PDF, print it, or copy the text.": 'Un document curat și formatat — descarcă un PDF, tipărește-l sau copiază textul.',
+    "A clean, formatted document — download a PDF or Word file, print it, or copy the text. Excel saves the whole chart as a workbook.": 'Un document curat și formatat — descarcă un PDF sau un fișier Word, tipărește-l sau copiază textul. Excel salvează toată fișa ca registru de lucru.',
     "What to print": 'Ce să tipărești',
     "This tab": 'Această filă',
     "Full chart": 'Fișa completă',
@@ -365,7 +365,32 @@
     "How are the free notes used?": 'Câte note gratuite folosesc?',
     "Each generated note uses one free note, and asking a question about a case with Gemini uses one too. Saving to history does not use a note.": 'Fiecare notă generată consumă o notă gratuită, iar întrebarea unei întrebări despre un caz cu Gemini consumă și una. Salvarea în istoric nu consumă nicio notă.',
     "What happens with an access code?": 'Ce se întâmplă cu un cod de acces?',
-    "With an access code you get unlimited notes — the free trial is bypassed.": 'Cu un cod de acces notele sunt nelimitate — demo trial-ul este dezactivat.'
+    "With an access code you get unlimited notes — the free trial is bypassed.": 'Cu un cod de acces notele sunt nelimitate — demo trial-ul este dezactivat.',
+    /* Word / Excel export */
+    "Download Word": 'Descarcă Word',
+    "Download Excel": 'Descarcă Excel',
+    "Word document downloaded": 'Document Word descărcat',
+    "Excel workbook downloaded": 'Foaie de calcul Excel descărcată',
+    "Word download failed: {err}": 'Descărcarea Word a eșuat: {err}',
+    "Excel download failed: {err}": 'Descărcarea Excel a eșuat: {err}',
+    "Word export is unavailable right now.": 'Exportul Word nu este disponibil acum.',
+    "Excel export is unavailable right now.": 'Exportul Excel nu este disponibil acum.',
+    "Section": 'Secțiune',
+    "Item": 'Element',
+    "Diagnosis": 'Diagnostic',
+    "Likelihood": 'Probabilitate',
+    "Distinguishing": 'Element distinctiv',
+    "Category": 'Categorie',
+    "Question": 'Întrebare',
+    "What to look for": 'Ce să urmărești',
+    "System": 'Sistem',
+    "Type": 'Tip',
+    "Why": 'De ce',
+    "Finding": 'Constatare',
+    "Concern": 'Îngrijorare',
+    "Date": 'Data',
+    "Test": 'Analiză / test',
+    "Visits": 'Vizite'
   };
 
   /* Markup-heavy static blocks, keyed by data-i18n-html attribute. */

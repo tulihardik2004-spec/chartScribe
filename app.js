@@ -1669,6 +1669,138 @@
     toast(t('PDF downloaded'));
   }
 
+  function saveBlobDownload(bytes, mime, filename) {
+    var url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.rel = 'noopener';
+    a.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0.01;pointer-events:none;';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () {
+      if (a.parentNode) a.parentNode.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 60000);
+  }
+
+  function exportBaseName(scope) {
+    return 'chartcadet-' + (caseCodeFromField() ? caseCodeFromField().toLowerCase() + '-' : '') +
+      (scope === 'tab' ? (state.activeTab || 'note') : 'full-chart') + '-' + new Date().toISOString().split('T')[0];
+  }
+
+  function downloadWord(scope) {
+    if (!window.ChartOffice || typeof window.ChartOffice.buildDocx !== 'function') {
+      console.error('ChartCadet: ChartOffice builder missing');
+      toast(t('Word export is unavailable right now.'));
+      return;
+    }
+    var bytes;
+    try {
+      var parts = buildPdfParts(scope);
+      if (!parts.length) { toast(t('Nothing to download yet')); return; }
+      bytes = window.ChartOffice.buildDocx({
+        parts: parts,
+        footer: t(DOC_FOOT),
+        title: 'ChartCadet — ' + (scope === 'tab' ? activeTabTitle() : t('Full Chart')),
+        labels: { fits: t('Fits:'), distinguish: t('Distinguish:'), sign: t('Sign'), symptom: t('Symptom') }
+      });
+      if (!bytes || bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4B) throw new Error('Generated file is not a valid Word document');
+    } catch (err) {
+      console.error('ChartCadet Word download failed:', err);
+      toast(t('Word download failed: {err}', { err: String((err && err.message) || err).slice(0, 140) }), 20000);
+      return;
+    }
+    saveBlobDownload(bytes, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', exportBaseName(scope) + '.docx');
+    toast(t('Word document downloaded'));
+  }
+
+  /* One sheet per tab that makes sense as rows; the whole chart always goes into the workbook. */
+  function workbookSheets() {
+    var sheets = [];
+    if (state.parsed) {
+      var s = currentSections();
+      var rows = [[t('Section'), t('Item')]];
+      [['Subjective', s.S], ['Objective', s.O], ['Assessment', s.A], ['Plan', s.P]].forEach(function (pair) {
+        (pair[1] || []).forEach(function (x) { rows.push([t(pair[0]), scrubText(String(x).replace(/^•\s*/, '')).text]); });
+      });
+      if (rows.length > 1) sheets.push({ name: t('SOAP Note'), cols: [16, 90], rows: rows });
+    }
+    var g = state.guide;
+    if (g) {
+      if (g.redFlags && g.redFlags.length) {
+        sheets.push({
+          name: t('Rule out first'), cols: [42, 58],
+          rows: [[t('Finding'), t('Concern')]].concat(g.redFlags.map(function (f) { return [f.finding || '', f.concern || '']; }))
+        });
+      }
+      if (g.differentials && g.differentials.length) {
+        sheets.push({
+          name: t('Differentials'), cols: [5, 34, 14, 48, 48],
+          rows: [['#', t('Diagnosis'), t('Likelihood'), t('Fits:'), t('Distinguishing')]].concat(g.differentials.map(function (d, i) {
+            return [i + 1, d.diagnosis || '', likelihoodClass(d.likelihood).label, d.rationale || '', d.distinguishing || ''];
+          }))
+        });
+      }
+      if (g.questions && g.questions.length) {
+        sheets.push({
+          name: t('Questions to Ask'), cols: [22, 55, 55],
+          rows: [[t('Category'), t('Question'), t('What to look for')]].concat(g.questions.map(function (q) {
+            return [q.category || '', q.question || '', q.lookFor || ''];
+          }))
+        });
+      }
+      if (g.checks && g.checks.length) {
+        sheets.push({
+          name: t('Signs & Symptoms'), cols: [22, 12, 46, 50],
+          rows: [[t('System'), t('Type'), t('Finding'), t('Why')]].concat(g.checks.map(function (c) {
+            return [c.system || '', /symptom/i.test(c.kind || '') ? t('Symptom') : t('Sign'), c.finding || '', c.why || ''];
+          }))
+        });
+      }
+      if (g.investigations && g.investigations.length) {
+        sheets.push({
+          name: t('Initial Workup'), cols: [5, 42, 63],
+          rows: [['#', t('Test'), t('Why')]].concat(g.investigations.map(function (it, i) {
+            return [i + 1, it.test || '', it.why || ''];
+          }))
+        });
+      }
+    }
+    var visits = caseVisitsForDoc();
+    if (visits && visits.length) {
+      sheets.push({
+        name: t('Visits'), cols: [8, 20, 12, 44, 44, 44, 44],
+        rows: [['Visit', 'Date', 'Type', 'Subjective', 'Objective', 'Assessment', 'Plan'].map(function (c) { return t(c); })].concat(visits.map(function (v, i) {
+          return [i + 1, formatWhen(v.when), t(v.visitType || 'Visit'), (v.sections.S || []).join('; '), (v.sections.O || []).join('; '), (v.sections.A || []).join('; '), (v.sections.P || []).join('; ')];
+        }))
+      });
+    }
+    return sheets;
+  }
+
+  function downloadExcel() {
+    if (!window.ChartOffice || typeof window.ChartOffice.buildXlsx !== 'function') {
+      console.error('ChartCadet: ChartOffice builder missing');
+      toast(t('Excel export is unavailable right now.'));
+      return;
+    }
+    var bytes;
+    try {
+      var sheets = workbookSheets();
+      if (!sheets.length) { toast(t('Generate a note first')); return; }
+      bytes = window.ChartOffice.buildXlsx({ sheets: sheets });
+      if (!bytes || bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4B) throw new Error('Generated file is not a valid Excel workbook');
+    } catch (err) {
+      console.error('ChartCadet Excel download failed:', err);
+      toast(t('Excel download failed: {err}', { err: String((err && err.message) || err).slice(0, 140) }), 20000);
+      return;
+    }
+    saveBlobDownload(bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'chartcadet-' + (caseCodeFromField() ? caseCodeFromField().toLowerCase() + '-' : '') + 'workbook-' + new Date().toISOString().split('T')[0] + '.xlsx');
+    toast(t('Excel workbook downloaded'));
+  }
+
   /* Build the PDF parts directly from state (not by re-parsing HTML) so headings, bold labels,
      checkboxes, sign/symptom badges and differential tags keep their formatting. */
   function pdfSoapPart() {
@@ -2638,6 +2770,8 @@
 
     $('copyBtn').addEventListener('click', copyActive);
     $('pdfBtn').addEventListener('click', function () { downloadPdf('tab'); });
+    $('wordBtn').addEventListener('click', function () { downloadWord('tab'); });
+    $('xlsxBtn').addEventListener('click', downloadExcel);
     $('printBtn').addEventListener('click', openPrintModal);
     $('closePrintBtn').addEventListener('click', closePrintModal);
     $('printModal').addEventListener('click', function (e) { if (e.target === this) closePrintModal(); });
@@ -2661,6 +2795,17 @@
       var scope = currentScope();
       downloadPdf(scope);
       closePrintModal();
+    });
+
+    $('doWordBtn').addEventListener('click', function () {
+      var scope = currentScope();
+      downloadWord(scope);
+      closePrintModal();
+    });
+
+    $('doXlsxBtn').addEventListener('click', function () {
+      closePrintModal();
+      downloadExcel();
     });
 
     $('doPrintBtn').addEventListener('click', function () {

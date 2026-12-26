@@ -5,6 +5,6 @@
   "description": "Turn rough clinical notes into clean SOAP notes, referral letters and discharge summaries.",
   "scripts": {
     "start": "node server.js",
-    "test": "node tests/parser.test.js && node tests/privacy.test.js && node tests/pdf.test.js && node tests/gemini.test.js && node tests/server.test.js && node tests/i18n.test.js"
+    "test": "node tests/parser.test.js && node tests/privacy.test.js && node tests/pdf.test.js && node tests/office.test.js && node tests/gemini.test.js && node tests/server.test.js && node tests/i18n.test.js"
   }
 }

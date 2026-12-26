@@ -243,6 +243,8 @@
         <div id="outputActions" class="output-actions">
           <button id="copyBtn" class="btn ghost" type="button" title="Copy the active tab as formatted text (or plain text)">Copy</button>
           <button id="pdfBtn" class="btn ghost" type="button" title="Download the active tab as a real PDF file">Download PDF</button>
+          <button id="wordBtn" class="btn ghost" type="button" title="Download the active tab as an editable Word document (.docx)">Download Word</button>
+          <button id="xlsxBtn" class="btn ghost" type="button" title="Download the whole chart as an Excel workbook (.xlsx): SOAP, differentials, questions, signs, workup and visits">Download Excel</button>
           <button id="printBtn" class="btn ghost" type="button" title="Preview, print, or copy the active tab or the full chart">Print / Export…</button>
           <button id="saveBtn" class="btn primary" type="button">Save to history</button>
         </div>
@@ -345,7 +347,7 @@
       <div class="doc-toolbar">
         <div>
           <h2 id="printTitle">Print &amp; export</h2>
-          <p class="sub">A clean, formatted document — download a PDF, print it, or copy the text.</p>
+          <p class="sub">A clean, formatted document — download a PDF or Word file, print it, or copy the text. Excel saves the whole chart as a workbook.</p>
         </div>
         <div class="seg" role="group" aria-label="What to print">
           <button id="scopeTabBtn" class="seg-btn active" type="button" aria-pressed="true">This tab</button>
@@ -355,6 +357,8 @@
       <div id="printPreview" class="paper" tabindex="0"></div>
       <div class="doc-actions">
         <button id="doPdfBtn" class="btn primary" type="button">Download PDF</button>
+        <button id="doWordBtn" class="btn ghost" type="button">Download Word</button>
+        <button id="doXlsxBtn" class="btn ghost" type="button">Download Excel</button>
         <button id="doPrintBtn" class="btn ghost" type="button">Print</button>
         <button id="doCopyBtn" class="btn ghost" type="button">Copy text</button>
       </div>
@@ -384,6 +388,7 @@
   <script src="parser.js"></script>
   <script src="privacy.js"></script>
   <script src="pdf.js"></script>
+  <script src="office.js"></script>
   <script src="gemini.js"></script>
   <script src="i18n.js"></script>
   <script src="app.js"></script>
