@@ -344,7 +344,11 @@
     "A case code like CASE-7F3K groups all visits for the same patient. Reuse the code and type only what changed; previous visits are included automatically.": 'Un cod de caz precum CASE-7F3K grupează toate vizitele pentru același pacient. Reutilizează codul și scrie doar ce s-a schimbat; vizitele anterioare sunt incluse automat.',
     "Save a note under a case code, then in History open the case and press Add follow-up, or keep the code and generate a new visit for the same patient.": 'Salvează o notă sub un cod de caz, apoi în Istoric deschide cazul și apasă Adaugă urmărire, sau reține codul și generează o nouă vizitare pentru același pacient.',
     "Yes — open Timeline & Ask in History to see all visits together and ask questions about the case.": 'Da — deschide Cronologie și întrebări (Timeline & Ask) în Istoric pentru a vedea toate vizitele împreună și a întreba despre caz.',
-    "Press Download PDF to save a PDF of the current output. For case visits, each visit's SOAP parts are included.": 'Apasă Descarcă PDF pentru a salva un fișier PDF al output-ului curent. Pentru vizitele de caz, fiecare partea SOAP este inclusă.'
+    "Press Download PDF to save a PDF of the current output. For case visits, each visit's SOAP parts are included.": 'Apasă Descarcă PDF pentru a salva un fișier PDF al output-ului curent. Pentru vizitele de caz, fiecare partea SOAP este inclusă.',
+    "How are the free notes used?": 'Câte note gratuite folosesc?',
+    "Each generated note uses one free note, and asking a question about a case with Gemini uses one too. Saving to history does not use a note.": 'Fiecare notă generată consumă o notă gratuită, iar întrebarea unei întrebări despre un caz cu Gemini consumă și una. Salvarea în istoric nu consumă nicio notă.',
+    "What happens with an access code?": 'Ce se întâmplă cu un cod de acces?',
+    "With an access code you get unlimited notes — the free trial is bypassed.": 'Cu un cod de acces notele sunt nelimitate — demo trial-ul este dezactivat.'
   };
 
   /* Markup-heavy static blocks, keyed by data-i18n-html attribute. */
