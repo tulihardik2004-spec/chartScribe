@@ -465,7 +465,7 @@
     var doc = root.document;
     var ro = lang === 'ro';
     doc.documentElement.lang = lang;
-    if (titleOrig) doc.title = ro
+    if (titleOrig && doc.getElementById('generateBtn')) doc.title = ro
       ? 'ChartCadet — De la notițe brute la fișe gata de vizită'
       : titleOrig;
 
@@ -497,6 +497,26 @@
       if (item.el.getAttribute(item.attr) !== next) item.el.setAttribute(item.attr, next);
       item.applied = next;
     });
+  }
+
+  /* Static pages without app.js (faq.html) get their language switcher wired here;
+     the inline-script version was blocked by the server's script-src 'self' CSP. */
+  function autoWire() {
+    if (typeof document === 'undefined') return;
+    if (document.getElementById('generateBtn')) return;
+    var sel = document.getElementById('uiLang');
+    if (!sel) return;
+    var lang = getLang();
+    sel.value = lang;
+    sel.addEventListener('change', function () {
+      setLang(sel.value);
+      applyStatic(sel.value);
+    });
+    applyStatic(lang);
+  }
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', autoWire);
+    else autoWire();
   }
 
   root.ChartI18n = {

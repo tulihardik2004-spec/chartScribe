@@ -79,21 +79,5 @@
   </main>
 
   <script src="i18n.js"></script>
-  <script>
-    (function () {
-      var sel = document.getElementById('uiLang');
-      if (window.ChartI18n) {
-        var lang = ChartI18n.getLang();
-        if (sel) {
-          sel.value = lang;
-          sel.addEventListener('change', function () {
-            ChartI18n.setLang(sel.value);
-            ChartI18n.applyStatic(sel.value);
-          });
-        }
-        ChartI18n.applyStatic(lang);
-      }
-    })();
-  </script>
 </body>
 </html>
