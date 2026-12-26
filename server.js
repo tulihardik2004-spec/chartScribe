@@ -7,7 +7,7 @@
      PORT             optional, default 8080 (when set, as on hosting platforms, HOST defaults to 0.0.0.0)
      HOST             optional, default 127.0.0.1 (or 0.0.0.0 when PORT is set)
      AI_RATE_LIMIT    optional, max AI requests per IP per 10 minutes, default 30 (0 = unlimited)
-     FREE_NOTES_LIMIT optional, free note generations per IP, default 5 (0 = unlimited)
+     FREE_NOTES_LIMIT optional, free note generations per IP, default 15 (0 = unlimited)
      TRIAL_STORE      optional, file used to persist trial counts, default .trial-usage.json ("memory" = no file;
                       ignored for counting when Supabase is configured — counts live in the `trial` table then)
 */
@@ -99,7 +99,7 @@ const ALLOWED_ATTACHMENT_MIME = new Set(['image/png', 'image/jpeg', 'image/webp'
 
 /* ---------- per-IP rate limit to protect the server's Gemini key on a shared demo ---------- */
 const RATE_WINDOW_MS = 10 * 60 * 1000;
-const AI_ENDPOINTS = new Set(['/api/structure', '/api/guide', '/api/extract']);
+const AI_ENDPOINTS = new Set(['/api/structure', '/api/guide', '/api/extract', '/api/ask']);
 const rateBuckets = new Map();
 
 function aiRateLimit() {
@@ -154,7 +154,7 @@ function checkRateLimit(req, res) {
 
 /* ---------- demo trial: 5 free notes per visitor IP, enforced server-side so incognito
    windows or cleared browser storage don't reset it ---------- */
-const TRIAL_DEFAULT_LIMIT = 5;
+const TRIAL_DEFAULT_LIMIT = 15;
 const trialUsage = new Map(); // ip -> { used, updatedAt }
 const guideGrants = new Map(); // ip -> guides still allowed for notes already counted
 let trialLoaded = false;
@@ -451,6 +451,7 @@ function noteToRow(code, payload, req) {
     visitType: String(payload.visitType || '').slice(0, 60),
     location: scrubText(String(payload.location || '')).slice(0, 80),
     language: String(payload.language || '').slice(0, 40),
+    caseId: String(payload.caseId || '').slice(0, 24),
     demographics: payload.demographics && typeof payload.demographics === 'object'
       ? { age: String(payload.demographics.age || '').slice(0, 8), sex: String(payload.demographics.sex || '').slice(0, 12) } : null,
     engine: engine,
@@ -489,6 +490,7 @@ function noteFromRow(row) {
     visitType: meta.visitType || 'New visit',
     location: meta.location || '',
     language: meta.language || 'English',
+    caseId: meta.caseId || '',
     notes: meta.notes || '',
     demographics: meta.demographics || { age: meta.age || '', sex: '' },
     engine: meta.engine || null,
@@ -601,7 +603,8 @@ function cleanMeta(meta) {
     age: age.slice(0, 8),
     visitType: typeof meta.visitType === 'string' ? meta.visitType.slice(0, 60) : '',
     location: location,
-    language: language
+    language: language,
+    previousContext: typeof meta.previousContext === 'string' ? scrubText(meta.previousContext).trim().slice(0, 12000) : ''
   };
 }
 
@@ -665,6 +668,35 @@ async function handleGuide(req, res) {
       notes: notes,
       meta: cleanMeta(payload.meta),
       soap: cleanSoap(payload.soap),
+      apiKey: apiKey,
+      model: model,
+      apiBase: process.env.GEMINI_API_BASE || undefined
+    });
+    return sendJson(res, 200, result);
+  } catch (e) {
+    return handleGeminiError(res, e);
+  }
+}
+
+async function handleAsk(req, res) {
+  const payload = await readJsonPayload(req, res);
+  if (!payload) return;
+  const question = scrubText(typeof payload.question === 'string' ? payload.question : '').trim().slice(0, 1000);
+  const context = scrubText(typeof payload.context === 'string' ? payload.context : '').trim().slice(0, 12000);
+  if (!question) return sendJson(res, 400, { error: 'Type a question first.', code: 'empty' });
+  if (!context) return sendJson(res, 400, { error: 'This case has no notes to answer from yet.', code: 'empty' });
+
+  const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) return sendJson(res, 503, { error: NO_KEY_ERROR, code: 'no-key' });
+
+  if (!(await checkTrial(req, res, 'consume'))) return;
+
+  const model = (process.env.GEMINI_MODEL || Gemini.DEFAULT_MODEL).trim();
+  try {
+    const result = await Gemini.ask({
+      question: question,
+      context: context,
+      meta: cleanMeta(payload.meta),
       apiKey: apiKey,
       model: model,
       apiBase: process.env.GEMINI_API_BASE || undefined
@@ -775,6 +807,7 @@ function createServer() {
       if (!checkRateLimit(req, res)) return;
       if (pathname === '/api/structure') { handleStructure(req, res); return; }
       if (pathname === '/api/guide') { handleGuide(req, res); return; }
+      if (pathname === '/api/ask') { handleAsk(req, res); return; }
       handleExtract(req, res);
       return;
     }

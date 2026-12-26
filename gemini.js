@@ -164,6 +164,19 @@
 
   /* ---------- prompt ---------- */
 
+  function previousContextLines(meta) {
+    var prev = meta && typeof meta.previousContext === 'string' ? meta.previousContext.trim() : '';
+    if (!prev) return [];
+    return [
+      'PREVIOUS VISITS FOR THIS SAME CASE (de-identified context only, oldest first):',
+      '<<<',
+      prev.slice(0, 12000),
+      '>>>',
+      'The ROUGH NOTES below describe the CURRENT visit only (often just what changed). Write the output for the current visit; carry forward still-active problems, medications and allergies from previous visits where relevant, note what changed since the last visit, and do not present resolved past problems as if they are current.',
+      ''
+    ];
+  }
+
   function buildPrompt(notes, meta) {
     meta = meta || {};
     var lines = [];
@@ -191,6 +204,7 @@
       lines.push('Patient context (for reference only, do not repeat it): ' + ctx.join(', '));
       lines.push('');
     }
+    previousContextLines(meta).forEach(function (l) { lines.push(l); });
     lines.push('ROUGH NOTES:');
     lines.push('<<<');
     lines.push(String(notes || '').trim());
@@ -224,6 +238,7 @@
     if (meta.visitType) ctx.push('visit type: ' + meta.visitType);
     if (meta.location) ctx.push('location: ' + meta.location);
     if (ctx.length) { lines.push('Patient context (for reference only, do not repeat it): ' + ctx.join(', ')); lines.push(''); }
+    previousContextLines(meta).forEach(function (l) { lines.push(l); });
     if (soap && typeof soap === 'object') {
       var soapLines = [];
       ['S', 'O', 'A', 'P'].forEach(function (k) {
@@ -582,6 +597,49 @@
     return parsedGuide;
   }
 
+  function buildAskPrompt(context, question, meta) {
+    meta = meta || {};
+    var lang = meta.language && LANGUAGES.indexOf(meta.language) >= 0 && meta.language !== 'English'
+      ? '\nWrite the answer in ' + meta.language + '.'
+      : '';
+    return [
+      'You are a clinical documentation assistant answering a doctor\'s question about ONE de-identified patient case. The case notes are between the markers below.',
+      '',
+      'Rules:',
+      '- Answer ONLY from the case notes. If the answer is not stated in them, say "Not stated in the notes" and, if helpful, say what to check — never invent findings, values or history.',
+      '- Cite the visit date for each fact you use (e.g. "on 12 Jan").',
+      '- Be concise and clinical. Do not output any patient names or identifiers.',
+      '- This is documentation support for a clinician, not medical advice to a patient.' + lang,
+      '',
+      '<<<CASE NOTES',
+      String(context || '').slice(0, 12000),
+      '>>>',
+      '',
+      'Question: ' + String(question || '').slice(0, 1000)
+    ].join('\n');
+  }
+
+  /* Answer a clinician question grounded in one de-identified case's notes. Returns { answer, model, engine }. */
+  async function ask(opts) {
+    opts = opts || {};
+    var question = String(opts.question || '').trim();
+    if (!question) throw GeminiError('Type a question first.', 'empty');
+    var context = String(opts.context || '').trim();
+    if (!context) throw GeminiError('This case has no notes to answer from yet.', 'empty');
+    var apiKey = String(opts.apiKey || '').trim();
+    if (!apiKey) throw GeminiError('Add your Gemini API key in AI settings first.', 'no-key');
+    var fetchImpl = getFetch(opts.fetchImpl);
+    if (!fetchImpl) throw GeminiError('Network requests are not available here.', 'unsupported');
+    var model = String(opts.model || DEFAULT_MODEL).trim() || DEFAULT_MODEL;
+    var outText = await callInteractions({
+      apiKey: apiKey, model: model, prompt: buildAskPrompt(context, question, opts.meta || {}),
+      temperature: 0.2, apiBase: opts.apiBase, fetchImpl: fetchImpl, timeoutMs: opts.timeoutMs
+    });
+    var answer = stripFences(outText).trim();
+    if (!answer) throw GeminiError('Gemini returned an empty answer. Try again.', 'bad-response');
+    return { answer: answer, model: model, engine: 'gemini' };
+  }
+
   var EXTRACT_INSTRUCTIONS = [
     'You are a medical scribe assistant. Read the attached file(s) — photos or scans of handwritten or printed clinical notes, referral letters, discharge summaries, lab or imaging reports, prescriptions, or PDFs — and transcribe ALL clinically relevant information into plain-text rough notes.',
     '',
@@ -708,6 +766,19 @@
     return data;
   }
 
+  async function askViaServer(opts) {
+    opts = opts || {};
+    var data = await postToServer('/api/ask', {
+      question: String(opts.question || ''),
+      context: String(opts.context || ''),
+      meta: opts.meta || {}
+    }, opts);
+    if (typeof data.answer !== 'string' || !data.answer.trim()) {
+      throw GeminiError('Unexpected response from the local server.', 'bad-response');
+    }
+    return data;
+  }
+
   async function extractViaServer(opts) {
     opts = opts || {};
     var data = await postToServer('/api/extract', {
@@ -750,6 +821,9 @@
     structureViaServer: structureViaServer,
     guide: guide,
     guideViaServer: guideViaServer,
+    ask: ask,
+    askViaServer: askViaServer,
+    buildAskPrompt: buildAskPrompt,
     extract: extract,
     extractViaServer: extractViaServer,
     checkServer: checkServer,

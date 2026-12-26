@@ -22,9 +22,9 @@
   var M_L = 52, M_R = 52, CONTENT_W = PAGE_W - M_L - M_R;
   var TOP_Y = PAGE_H - 78, M_B = 58;
 
-  var INK = [0.06, 0.16, 0.24];
-  var TEAL = [0.043, 0.42, 0.40];
-  var TEAL_BRIGHT = [0.05, 0.54, 0.51];
+  var INK = [0.17, 0.10, 0.07];
+  var TEAL = [0.604, 0.204, 0.071];
+  var TEAL_BRIGHT = [0.918, 0.345, 0.047];
   var RED = [0.73, 0.11, 0.11];
   var DARK_RED = [0.50, 0.08, 0.08];
   var GRAY = [0.36, 0.45, 0.53];
@@ -136,7 +136,8 @@
       var bold = !!run.bold;
       var txt = toWinAnsi(run.text == null ? '' : run.text);
       if (run.color === 'red') run = { text: run.text, bold: run.bold, _c: RED };
-      var color = run._c || run.color || null;
+      else if (run.color === 'gray') run = { text: run.text, bold: run.bold, _c: GRAY };
+      var color = run._c || (Array.isArray(run.color) ? run.color : null);
       txt.split(/(\s+)/).forEach(function (part) {
         if (!part) return;
         if (/^\s+$/.test(part)) atoms.push({ space: true, w: measure(part, size, bold) });
@@ -209,6 +210,7 @@
 
   Builder.prototype.textLine = function (text, x, y, size, bold, color) {
     var c = color || INK;
+    if (!Array.isArray(c)) c = c === 'red' ? RED : c === 'gray' ? GRAY : INK;
     this.op('BT ' + (bold ? '/F2 ' : '/F1 ') + fmt(size) + ' Tf ' + c.join(' ') + ' rg 1 0 0 1 ' + fmt(x) + ' ' + fmt(y) + ' Tm (' + esc(toWinAnsi(text)) + ') Tj ET');
   };
 
@@ -218,6 +220,8 @@
     var chunks = [];
     var cur = null;
     function add(text, bold, color) {
+      if (!Array.isArray(color)) color = color === 'red' ? RED : color === 'gray' ? GRAY : (defaultColor || INK);
+      if (!Array.isArray(color)) color = INK;
       if (!cur || cur.bold !== bold || cur.color.join(',') !== color.join(',')) {
         cur = { text: '', bold: bold, color: color };
         chunks.push(cur);

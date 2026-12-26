@@ -6,7 +6,7 @@
   var AI = window.ChartGemini || null;
   var PRIV = window.ChartPrivacy || null;
   var I18N = window.ChartI18n || null;
-  var FREE_LIMIT = 5;
+  var FREE_LIMIT = 15;
   var KEYS = {
     history: 'chartcadet.history.v1', uses: 'chartcadet.uses.v1', ai: 'chartcadet.ai.v1',
     code: 'chartcadet.code.v1', device: 'chartcadet.device.v1'
@@ -30,6 +30,7 @@
   var serverTrial = null;
   var serverPlan = null;
   var guideSeq = 0;
+  var activeCaseId = null;
   var printSeq = 0;
 
   function $(id) { return document.getElementById(id); }
@@ -67,6 +68,30 @@
 
   function newId() {
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+
+  /* Longitudinal case code: random, meaningless on its own — never a name or MRN.
+     Doctors recognise their patient by age/sex/conditions + this code in History. */
+  function newCaseCode() {
+    var chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+    var code = '';
+    for (var i = 0; i < 4; i++) code += chars.charAt(Math.floor(Math.random() * chars.length));
+    return 'CASE-' + code;
+  }
+
+  function normalizeCaseCode(raw) {
+    var code = String(raw || '').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 24);
+    return code || '';
+  }
+
+  function caseCodeFromField() {
+    var el = $('caseCode');
+    return el ? normalizeCaseCode(el.value) : '';
+  }
+
+  function setCaseCode(code) {
+    var el = $('caseCode');
+    if (el) el.value = code || '';
   }
 
   /* ---------- state read/write ---------- */
@@ -694,7 +719,7 @@
       return;
     }
 
-    var meta = { age: $('patientAge').value.trim(), visitType: $('visitType').value, location: locationValue(), language: languageValue() };
+    var meta = { age: $('patientAge').value.trim(), visitType: $('visitType').value, location: locationValue(), language: languageValue(), previousContext: priorCaseContext() };
     var parsed = null;
     var aiError = '';
     var fellBack = false;
@@ -777,6 +802,7 @@
     if (!parsed) {
       parsed = P.parseNotes(raw, meta);
       if (parsed.isEmpty) { toast(aiError || t('Could not find clinical content in those notes'), 6000); return; }
+      mergePriorIntoParsed(parsed);
     }
 
     // Count one note against the demo trial (5 notes total), or refresh the fair-use counter for a code.
@@ -797,6 +823,7 @@
     state.demographics = parsed.demographics || { age: '', sex: '' };
     state.date = new Date();
     state.currentId = null;
+    if (!caseCodeFromField()) setCaseCode(newCaseCode());
     guideSeq++;
     state.guide = null;
     state.guideLoading = false;
@@ -809,7 +836,7 @@
 
     if (fellBack) toast(t('Gemini failed, so built-in rules were used. {err}', { err: aiError }), 7000);
     else if (usedAttachment) toast(t('Attachment read and structured with Gemini — check the notes & each line'));
-    else if (engine) toast(t('Structured with Gemini — check each line before saving'));
+    else if (engine) toast(meta.previousContext ? t('Structured with Gemini using previous visits of this case — check each line before saving') : t('Structured with Gemini — check each line before saving'));
     else toast(t('Notes generated — check each line before saving'));
   }
 
@@ -1069,7 +1096,7 @@
     state.guideError = '';
     renderGuide();
 
-    var meta = { age: $('patientAge').value.trim(), visitType: $('visitType').value, location: locationValue(), language: languageValue() };
+    var meta = { age: $('patientAge').value.trim(), visitType: $('visitType').value, location: locationValue(), language: languageValue(), previousContext: priorCaseContext() };
     var soap = currentSections();
     try {
       var g = engine.mode === 'server'
@@ -1120,6 +1147,64 @@
     }
   }
 
+  function caseDocBit() {
+    var code = caseCodeFromField();
+    if (!code) return '';
+    var recs = caseRecords(code);
+    var idx = -1;
+    recs.forEach(function (r, i) { if (r.id === state.currentId) idx = i; });
+    var visitNo = idx >= 0 ? idx + 1 : recs.length + 1;
+    var total = Math.max(recs.length, visitNo);
+    return t('Case: ') + code + ' · ' + t('Visit {n} of {m}', { n: visitNo, m: total });
+  }
+
+  function caseVisitsForDoc() {
+    var code = caseCodeFromField();
+    if (!code) return [];
+    var visits = caseRecords(code).map(function (rec) {
+      var secs = {};
+      ['S', 'O', 'A', 'P'].forEach(function (k) {
+        secs[k] = ((rec.sections && rec.sections[k]) || []).map(function (x) { return scrubText(x).text.replace(/^•\s*/, ''); }).filter(Boolean);
+      });
+      var demo = rec.demographics || {};
+      return { when: rec.savedAt, sections: secs, visitType: rec.visitType || '', age: demo.age || rec.age || '', sex: demo.sex || '' };
+    });
+    var isSaved = visits.length && caseRecords(code).some(function (r) { return r.id === state.currentId; });
+    if (state.parsed && !isSaved) {
+      var cur = currentSections();
+      var curSecs = {};
+      ['S', 'O', 'A', 'P'].forEach(function (k) { curSecs[k] = (cur[k] || []).map(function (x) { return scrubText(x).text; }); });
+      var demo2 = state.demographics || {};
+      visits.push({ when: (state.date || new Date()).toISOString(), sections: curSecs, visitType: $('visitType').value, age: demo2.age || '', sex: demo2.sex || '' });
+    }
+    return visits;
+  }
+
+  function visitMetaBits(v, i, total) {
+    var who = [];
+    if (v.age) who.push(v.age + t(' years'));
+    if (v.sex === 'male' || v.sex === 'female') who.push(t(v.sex));
+    var bits = [
+      t('Patient: ') + (who.length ? who.join(', ') : t('De-identified patient')),
+      t('Case: ') + caseCodeFromField() + ' · ' + t('Visit {n} of {m}', { n: i + 1, m: total }),
+      t('Visit: ') + t(v.visitType || 'Visit'),
+      t('Date: ') + formatWhen(v.when)
+    ];
+    return bits;
+  }
+
+  function visitSoapPartHtml(v, i, total) {
+    var secs = [['Subjective', v.sections.S], ['Objective', v.sections.O], ['Assessment', v.sections.A], ['Plan', v.sections.P]];
+    var body = secs.map(function (pair) {
+      var list = pair[1] && pair[1].length
+        ? '<ul>' + pair[1].map(function (x) { return '<li>' + escapeHtml(x) + '</li>'; }).join('') + '</ul>'
+        : '<p class="doc-none">' + t('Not documented') + '</p>';
+      return '<section class="doc-sec"><h2>' + t(pair[0]) + '</h2>' + list + '</section>';
+    }).join('');
+    var meta = '<p class="doc-meta">' + visitMetaBits(v, i, total).map(escapeHtml).join(' <span class="doc-dot">·</span> ') + '</p>';
+    return '<section class="doc-part"><h1>' + t('SOAP Note') + ' — ' + t('Visit {n} of {m}', { n: i + 1, m: total }) + '</h1>' + meta + body + '</section>';
+  }
+
   function docMetaBits() {
     var meta = currentMeta();
     var parsed = { demographics: state.demographics || { age: '', sex: '' } };
@@ -1132,6 +1217,8 @@
       t('Visit: ') + t(meta.visitType || 'New visit'),
       t('Date: ') + localizedDate(meta.date || new Date())
     ];
+    var caseBit = caseDocBit();
+    if (caseBit) bits.splice(1, 0, caseBit);
     if (meta.location) bits.splice(2, 0, t('Location: ') + meta.location);
     return bits;
   }
@@ -1220,7 +1307,7 @@
       });
       flush();
     });
-    return '<section class="doc-part"><h1>' + t(DOC_TITLES[which]) + '</h1>' + html + '</section>';
+    return '<section class="doc-part"><h1>' + t(DOC_TITLES[which]) + '</h1>' + docMetaHtml() + html + '</section>';
   }
 
   function partHtml(tab) {
@@ -1231,6 +1318,12 @@
 
   function buildDocBody(scope) {
     if (scope === 'all') {
+      var visits = caseVisitsForDoc();
+      if (visits.length >= 2 && state.parsed) {
+        var visitParts = visits.map(function (v, i) { return visitSoapPartHtml(v, i, visits.length); }).join('');
+        var rest = ['diff', 'questions', 'checks', 'workup', 'referral', 'discharge'].map(partHtml).filter(Boolean).join('');
+        return visitParts + rest;
+      }
       return ['soap', 'diff', 'questions', 'checks', 'workup', 'referral', 'discharge'].map(partHtml).filter(Boolean).join('');
     }
     return partHtml(state.activeTab);
@@ -1337,25 +1430,84 @@
     el.scrollTop = 0;
   }
 
+  function sanitizePdfParts(value) {
+    if (typeof value === 'string') {
+      return value.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, ' ').replace(/[\uD800-\uDFFF]/g, '?');
+    }
+    if (Array.isArray(value)) return value.map(sanitizePdfParts);
+    if (value && typeof value === 'object') {
+      var out = {};
+      Object.keys(value).forEach(function (k) { out[k] = sanitizePdfParts(value[k]); });
+      return out;
+    }
+    return value;
+  }
+
   function downloadPdf(scope) {
-    if (!window.ChartPdf || typeof window.ChartPdf.build !== 'function') { toast(t('PDF download is unavailable. Use Print instead.')); return; }
-    var parts = buildPdfParts(scope);
-    if (!parts.length) { toast(t('Nothing to download yet')); return; }
-    var bytes = window.ChartPdf.build({
-      parts: parts,
-      footer: t(DOC_FOOT),
-      forName: planForName(),
-      title: 'ChartCadet — ' + (scope === 'tab' ? activeTabTitle() : t('Full Chart'))
-    });
-    var blob = new Blob([bytes], { type: 'application/pdf' });
-    var url = URL.createObjectURL(blob);
+    if (!window.ChartPdf || typeof window.ChartPdf.build !== 'function') { console.error('ChartCadet: ChartPdf builder missing'); toast(t('PDF download is unavailable. Use Print instead.')); return; }
+    var parts;
+    var bytes, blob, url;
+    try {
+      parts = buildPdfParts(scope);
+      if (!parts.length) { toast(t('Nothing to download yet')); return; }
+      var pdfOpts = {
+        parts: parts,
+        footer: t(DOC_FOOT),
+        forName: planForName(),
+        title: 'ChartCadet — ' + (scope === 'tab' ? activeTabTitle() : t('Full Chart'))
+      };
+      try {
+        bytes = window.ChartPdf.build(pdfOpts);
+      } catch (buildErr) {
+        console.error('ChartCadet PDF build failed, retrying with sanitized parts:', buildErr);
+        try {
+          pdfOpts.parts = sanitizePdfParts(parts);
+          bytes = window.ChartPdf.build(pdfOpts);
+        } catch (e2) {
+          // Last resort: build section by section, dropping any section that throws,
+          // so one bad section never loses the whole PDF.
+          var acc = [];
+          var built = null;
+          var lastErr = e2;
+          for (var pi = 0; pi < pdfOpts.parts.length; pi++) {
+            try {
+              built = window.ChartPdf.build({ parts: acc.concat([pdfOpts.parts[pi]]), footer: pdfOpts.footer, forName: pdfOpts.forName, title: pdfOpts.title });
+              acc.push(pdfOpts.parts[pi]);
+            } catch (pe) {
+              console.error('ChartCadet PDF section dropped:', pdfOpts.parts[pi] && pdfOpts.parts[pi].title, pe);
+              lastErr = pe;
+            }
+          }
+          if (!acc.length) throw lastErr;
+          bytes = built;
+        }
+      }
+      var head = '';
+      for (var i = 0; i < 4 && i < bytes.length; i++) head += String.fromCharCode(bytes[i]);
+      if (head !== '%PDF') throw new Error('Generated file is not a valid PDF (header: ' + head + ')');
+      blob = new Blob([bytes], { type: 'application/pdf' });
+      url = URL.createObjectURL(blob);
+    } catch (err) {
+      console.error('ChartCadet PDF download failed:', err);
+      var errText = String((err && err.message) || err);
+      try { localStorage.setItem('chartcadet.pdfError', errText + '\n' + String((err && err.stack) || '').slice(0, 600)); } catch (e0) { /* storage unavailable */ }
+      document.title = 'PDF ERROR: ' + errText.slice(0, 60);
+      toast(t('PDF download failed: {err}', { err: errText.slice(0, 140) }), 20000);
+      return;
+    }
     var a = document.createElement('a');
     a.href = url;
-    a.download = 'chartcadet-' + (scope === 'tab' ? (state.activeTab || 'note') : 'full-chart') + '-' + new Date().toISOString().split('T')[0] + '.pdf';
+    a.download = 'chartcadet-' + (caseCodeFromField() ? caseCodeFromField().toLowerCase() + '-' : '') + (scope === 'tab' ? (state.activeTab || 'note') : 'full-chart') + '-' + new Date().toISOString().split('T')[0] + '.pdf';
+    a.rel = 'noopener';
+    a.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0.01;pointer-events:none;';
     document.body.appendChild(a);
     a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    // Revoking immediately can cancel the download in some browsers (especially larger
+    // full-chart PDFs) before it starts — clean up after a generous delay instead.
+    setTimeout(function () {
+      if (a.parentNode) a.parentNode.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 60000);
     toast(t('PDF downloaded'));
   }
 
@@ -1446,17 +1598,45 @@
       });
     });
     if (!blocks.length) return null;
-    return { title: t(DOC_TITLES[which]), meta: [], blocks: blocks };
+    return { title: t(DOC_TITLES[which]), meta: docMetaBits(), blocks: blocks };
+  }
+
+  function pdfVisitSoapPart(v, i, total) {
+    var secs = [['Subjective', v.sections.S], ['Objective', v.sections.O], ['Assessment', v.sections.A], ['Plan', v.sections.P]];
+    var blocks = [];
+    secs.forEach(function (pair) {
+      blocks.push({ t: 'h2', text: t(pair[0]) });
+      var lines = pair[1] || [];
+      if (lines.length) blocks.push({ t: 'ul', items: lines.map(function (x) { return [{ text: x }]; }) });
+      else blocks.push({ t: 'p', runs: [{ text: t('Not documented'), color: 'gray' }], gap: 8 });
+    });
+    return { title: t('SOAP Note') + ' — ' + t('Visit {n} of {m}', { n: i + 1, m: total }), meta: visitMetaBits(v, i, total), blocks: blocks };
   }
 
   function buildPdfParts(scope) {
+    function safePart(label, fn) {
+      try { return fn(); } catch (e) { console.error('ChartCadet PDF part failed:', label, e); return null; }
+    }
+    if (scope === 'all' && state.parsed) {
+      var visits = safePart('case visits', function () { return caseVisitsForDoc(); }) || [];
+      if (visits.length >= 2) {
+        var parts = visits.map(function (v, i) { return safePart('visit soap', function () { return pdfVisitSoapPart(v, i, visits.length); }); }).filter(Boolean);
+        ['diff', 'questions', 'checks', 'workup', 'referral', 'discharge'].forEach(function (tab) {
+          var part = safePart(tab, function () { return (tab === 'referral' || tab === 'discharge') ? pdfLetterPart(tab) : pdfGuidePart(tab); });
+          if (part) parts.push(part);
+        });
+        if (parts.length) return parts;
+      }
+    }
     var order = scope === 'all'
       ? ['soap', 'diff', 'questions', 'checks', 'workup', 'referral', 'discharge']
       : [state.activeTab];
     return order.map(function (tab) {
-      if (tab === 'soap') return pdfSoapPart();
-      if (tab === 'referral' || tab === 'discharge') return pdfLetterPart(tab);
-      return pdfGuidePart(tab);
+      return safePart(tab, function () {
+        if (tab === 'soap') return pdfSoapPart();
+        if (tab === 'referral' || tab === 'discharge') return pdfLetterPart(tab);
+        return pdfGuidePart(tab);
+      });
     }).filter(Boolean);
   }
 
@@ -1531,6 +1711,14 @@
     });
   }
 
+  function historyHeadline(rec) {
+    var a = (rec.sections && rec.sections.A) || [];
+    var s = (rec.sections && rec.sections.S) || [];
+    var headline = String(a[0] || s[0] || 'Saved note').replace(/^•\s*/, '');
+    if (headline.length > 64) headline = headline.slice(0, 61) + '…';
+    return headline;
+  }
+
   function renderHistory() {
     var list = $('historyList');
     var history = getHistory();
@@ -1538,27 +1726,69 @@
       list.innerHTML = '<div class="history-empty">' + t('No saved notes yet.<br>Generate a note and press <b>Save to history</b>.') + '</div>';
       return;
     }
-    list.innerHTML = history.map(function (rec) {
-      var a = (rec.sections && rec.sections.A) || [];
-      var s = (rec.sections && rec.sections.S) || [];
-      var headline = String(a[0] || s[0] || 'Saved note').replace(/^•\s*/, '');
-      if (headline.length > 64) headline = headline.slice(0, 61) + '…';
-      var title = escapeHtml(scrubText(headline).text);
-      var preview = String(a[0] || s[0] || 'No content');
+    var groups = [];
+    var byKey = {};
+    history.forEach(function (rec) {
+      var key = rec.caseId || ('single-' + rec.id);
+      if (!byKey[key]) { byKey[key] = { key: key, caseId: rec.caseId || '', records: [] }; groups.push(byKey[key]); }
+      byKey[key].records.push(rec);
+    });
+    groups.forEach(function (g) {
+      g.records.sort(function (a, b) { return String(a.savedAt).localeCompare(String(b.savedAt)); });
+      g.latest = g.records[g.records.length - 1];
+    });
+    groups.sort(function (a, b) { return String(b.latest.savedAt).localeCompare(String(a.latest.savedAt)); });
+    list.innerHTML = groups.map(function (g) {
+      var recs = g.records;
+      var latest = g.latest;
+      var title = escapeHtml(scrubText(historyHeadline(latest)).text);
+      var preview = String(((latest.sections && latest.sections.A) || [])[0] || ((latest.sections && latest.sections.S) || [])[0] || 'No content');
       if (/^(Saved note|No content)$/.test(preview)) preview = t(preview);
-      var info = t(rec.visitType || 'Visit') + (rec.age ? ' · ' + rec.age + t(' y') : '') + ' · ' + formatWhen(rec.savedAt);
+      var dateRange = recs.length > 1
+        ? formatWhen(recs[0].savedAt) + ' → ' + formatWhen(latest.savedAt)
+        : formatWhen(latest.savedAt);
+      var visitsTxt = recs.length === 1 ? t('{n} visit', { n: 1 }) : t('{n} visits', { n: recs.length });
+      var info = (g.caseId ? g.caseId + ' · ' : '') + visitsTxt +
+        (latest.age ? ' · ' + latest.age + t(' y') : '') + ' · ' + dateRange;
+      var visitRows = recs.map(function (r, i) {
+        return '<div class="case-visit-row"><span>' + t('Visit') + ' ' + (i + 1) + ' · ' + escapeHtml(formatWhen(r.savedAt)) + '</span>' +
+          '<span><button class="btn ghost sm" type="button" data-action="open" data-id="' + escapeHtml(r.id) + '">' + t('Open') + '</button> ' +
+          '<button class="btn ghost sm danger" type="button" data-action="delete" data-id="' + escapeHtml(r.id) + '">' + t('Delete') + '</button></span></div>';
+      }).join('');
       return (
         '<article class="history-item">' +
           '<h3>' + title + '</h3>' +
           '<div class="history-meta">' + escapeHtml(info) + '</div>' +
           '<p class="history-preview">' + escapeHtml(scrubText(preview).text) + '</p>' +
           '<div class="history-actions">' +
-            '<button class="btn ghost" type="button" data-action="open" data-id="' + escapeHtml(rec.id) + '">' + t('Open') + '</button>' +
-            '<button class="btn ghost danger" type="button" data-action="delete" data-id="' + escapeHtml(rec.id) + '">' + t('Delete') + '</button>' +
+            '<button class="btn ghost" type="button" data-action="open" data-id="' + escapeHtml(latest.id) + '">' + t('Open latest') + '</button>' +
+            (g.caseId ? '<button class="btn ghost" type="button" data-action="followup" data-case="' + escapeHtml(g.caseId) + '">' + t('Add follow-up') + '</button>' : '') +
+            (g.caseId ? '<button class="btn ghost" type="button" data-action="case" data-case="' + escapeHtml(g.caseId) + '">' + t('Timeline & Ask') + '</button>' : '') +
+            '<button class="btn ghost danger" type="button" data-action="delete-case" data-case="' + escapeHtml(g.key) + '">' + t('Delete case') + '</button>' +
           '</div>' +
+          '<div class="case-visits">' + visitRows + '</div>' +
         '</article>'
       );
     }).join('');
+  }
+
+  function deleteCase(key) {
+    var removed = getHistory().filter(function (x) { return (x.caseId || ('single-' + x.id)) === key; });
+    var history = getHistory().filter(function (x) { return (x.caseId || ('single-' + x.id)) !== key; });
+    save(KEYS.history, history);
+    if (state.currentId && removed.some(function (x) { return x.id === state.currentId; })) state.currentId = null;
+    updateHistoryCount();
+    renderHistory();
+    var code = getCode();
+    if (code && typeof fetch === 'function' && /^https?:$/.test(location.protocol)) {
+      removed.forEach(function (rec) {
+        fetch('/api/notes?id=' + encodeURIComponent(rec.id) + '&code=' + encodeURIComponent(code), {
+          method: 'DELETE',
+          headers: { 'X-Device-Id': deviceId() }
+        }).catch(function () {});
+      });
+    }
+    toast(t('Case deleted'));
   }
 
   function openDrawer() {
@@ -1578,6 +1808,7 @@
     $('patientAge').value = rec.age || '';
     $('visitType').value = rec.visitType || 'New visit';
     $('patientLocation').value = rec.location || '';
+    setCaseCode(rec.caseId || '');
     if ($('noteLanguage')) {
       var langSel = rec.language || 'English';
       var hasOpt = Array.prototype.some.call($('noteLanguage').options, function (o) { return o.value === langSel; });
@@ -1644,6 +1875,7 @@
       age: $('patientAge').value.trim(),
       visitType: $('visitType').value,
       location: locationValue(),
+      caseId: caseCodeFromField() || newCaseCode(),
       language: languageValue(),
       notes: scrubText($('notesInput').value).text,
       demographics: state.demographics,
@@ -1661,6 +1893,7 @@
     if (idx >= 0) history[idx] = rec; else history.unshift(rec);
     save(KEYS.history, history);
     state.currentId = rec.id;
+    setCaseCode(rec.caseId || '');
     updateHistoryCount();
     renderHistory();
     return idx;
@@ -1704,16 +1937,227 @@
       }).catch(function () {});
   }
 
+  /* ---------- longitudinal cases: timeline + ask about the case ---------- */
+
+  function caseRecords(caseId) {
+    return getHistory().filter(function (x) { return x.caseId === caseId; })
+      .sort(function (a, b) { return String(a.savedAt).localeCompare(String(b.savedAt)); });
+  }
+
+  function caseSectionsText(rec, keys) {
+    var out = [];
+    (keys || ['S', 'O', 'A', 'P']).forEach(function (k) {
+      var arr = (rec.sections && rec.sections[k]) || [];
+      arr.forEach(function (x) { out.push(scrubText(x).text.replace(/^•\s*/, '')); });
+    });
+    return out.filter(Boolean);
+  }
+
+  function buildCaseContext(records) {
+    var lines = ['De-identified case timeline (' + records.length + ' visit(s), oldest first).'];
+    records.forEach(function (rec, i) {
+      var when = formatWhen(rec.savedAt);
+      var a = caseSectionsText(rec, ['A']);
+      var s = caseSectionsText(rec, ['S']);
+      var p = caseSectionsText(rec, ['P']);
+      var o = caseSectionsText(rec, ['O']);
+      lines.push('');
+      lines.push('Visit ' + (i + 1) + ' — ' + when + ' (' + (rec.visitType || 'Visit') + (rec.age ? ', age ' + rec.age : '') + ')');
+      if (s.length) lines.push('Subjective: ' + s.join('; '));
+      if (o.length) lines.push('Objective: ' + o.join('; '));
+      if (a.length) lines.push('Assessment: ' + a.join('; '));
+      if (p.length) lines.push('Plan: ' + p.join('; '));
+    });
+    var text = scrubText(lines.join('\n')).text;
+    return text.length > 12000 ? text.slice(-12000) : text;
+  }
+
+  function priorCaseContext() {
+    var code = caseCodeFromField();
+    if (!code) return '';
+    var recs = caseRecords(code).filter(function (r) { return r.id !== state.currentId; });
+    return recs.length ? scrubText(buildCaseContext(recs)).text : '';
+  }
+
+  /* Built-in fallback carry-forward: latest prior visit's Assessment/Plan items not already present. */
+  function mergePriorIntoParsed(parsed) {
+    var code = caseCodeFromField();
+    if (!code || !parsed || !parsed.sections) return;
+    var recs = caseRecords(code).filter(function (r) { return r.id !== state.currentId; });
+    if (!recs.length) return;
+    var latest = recs[recs.length - 1];
+    ['A', 'P'].forEach(function (k) {
+      var have = {};
+      (parsed.sections[k] || []).forEach(function (x) { have[String(x).replace(/^•\s*/, '').trim().toLowerCase()] = true; });
+      caseSectionsText(latest, [k]).forEach(function (item) {
+        if (!have[item.trim().toLowerCase()]) parsed.sections[k].push('• ' + item);
+      });
+    });
+  }
+
+  function localCaseAnswer(question, records) {
+    var stop = { what: 1, when: 1, were: 1, was: 1, this: 1, that: 1, with: 1, from: 1, about: 1, patient: 1 };
+    var words = String(question || '').toLowerCase().match(/[a-z0-9][a-z0-9\-]{2,}/g) || [];
+    var keys = words.filter(function (w) { return w.length > 3 && !stop[w]; });
+    var hits = [];
+    records.forEach(function (rec) {
+      caseSectionsText(rec).forEach(function (line) {
+        var hay = line.toLowerCase();
+        var score = 0;
+        keys.forEach(function (k) { if (hay.indexOf(k) >= 0) score++; });
+        if (score) hits.push({ score: score, when: formatWhen(rec.savedAt), line: line });
+      });
+    });
+    if (!hits.length) {
+      return t('Not stated in the notes. Connect Gemini (AI settings / server key) to ask about this case, or check the timeline above.');
+    }
+    hits.sort(function (a, b) { return b.score - a.score; });
+    return t('From the notes (built-in search — connect Gemini for a fuller answer):') + '\n' +
+      hits.slice(0, 6).map(function (h) { return '- [' + h.when + '] ' + h.line; }).join('\n');
+  }
+
+  function openCase(caseId) {
+    var records = caseRecords(caseId);
+    if (!records.length) return;
+    activeCaseId = caseId;
+    var first = records[0];
+    var desc = [first.age ? first.age + t(' y') : '', records.length === 1 ? t('{n} visit', { n: 1 }) : t('{n} visits', { n: records.length })]
+      .filter(Boolean).join(' · ');
+    $('caseTitle').textContent = caseId + (desc ? ' — ' + desc : '');
+    $('caseTimeline').innerHTML = records.map(function (rec, i) {
+      var a = caseSectionsText(rec, ['A']);
+      var s = caseSectionsText(rec, ['S']);
+      var p = caseSectionsText(rec, ['P']);
+      var headline = escapeHtml(scrubText(a[0] || s[0] || 'Saved note').text);
+      var plan = p.length ? '<div class="case-plan">' + escapeHtml(p.join(' · ')) + '</div>' : '';
+      return '<div class="case-visit"><div class="case-visit-head">' + t('Visit') + ' ' + (i + 1) + ' · ' +
+        escapeHtml(formatWhen(rec.savedAt)) + '</div><div class="case-visit-title">' + headline + '</div>' + plan + '</div>';
+    }).join('');
+    $('caseAskAnswer').textContent = '';
+    $('caseModal').classList.remove('hidden');
+  }
+
+  function closeCaseModal() {
+    var m = $('caseModal');
+    if (m) m.classList.add('hidden');
+    activeCaseId = null;
+  }
+
+  function startFollowUp(codeArg) {
+    var code = codeArg || activeCaseId;
+    if (!code) return;
+    setCaseCode(code);
+    var vt = $('visitType');
+    if (vt) vt.value = 'Follow-up';
+    $('notesInput').value = '';
+    grow($('notesInput'));
+    clearAttachments(true);
+    showPrivacyNote(0);
+    guideSeq++;
+    state.parsed = null;
+    state.currentId = null;
+    state.guide = null;
+    state.guideLoading = false;
+    state.guideError = '';
+    closeCaseModal();
+    closeDrawer();
+    renderOutput();
+    $('notesInput').focus();
+    toast(t('Type only what changed for {code} — previous visits are included automatically.', { code: code }), 5000);
+  }
+
+  async function askAboutCase() {
+    var qEl = $('caseAskInput');
+    var question = qEl.value.trim();
+    if (!question) { toast(t('Type a question about this case first')); return; }
+    var records = caseRecords(activeCaseId);
+    if (!records.length) return;
+    var btn = $('caseAskBtn');
+    btn.disabled = true;
+    $('caseAskAnswer').textContent = t('Asking…');
+    try {
+      var context = buildCaseContext(records);
+      var meta = { language: languageValue() };
+      var engine = resolveEngine();
+      var answer = null;
+      if (engine && engine.mode === 'server' && AI && AI.askViaServer) {
+        answer = (await AI.askViaServer({ question: question, context: context, meta: meta })).answer;
+        refreshTrial();
+      } else if (engine && engine.mode === 'browser' && AI && AI.ask) {
+        answer = (await AI.ask({ apiKey: engine.key, model: engine.model, question: question, context: context, meta: meta })).answer;
+      }
+      $('caseAskAnswer').textContent = answer || localCaseAnswer(question, records);
+    } catch (err) {
+      if (err && err.code === 'trial-exhausted') {
+        toast(t('You have used all {n} free notes — this demo trial is complete.', { n: FREE_LIMIT }), 6000);
+        refreshTrial();
+        $('caseAskAnswer').textContent = t('Demo trial complete — asking is turned off, but your saved case timeline stays here.');
+      } else if (isPlanError(err)) {
+        refreshTrial();
+        $('caseAskAnswer').textContent = t(err.message || 'Access codes are not available right now — try again in a minute.');
+      } else {
+        $('caseAskAnswer').textContent = (err && err.message) || t('Could not answer right now — try again.');
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   function saveToHistory() {
     if (!state.parsed) return;
     var rec = buildRecord();
     if (!rec) { toast(t('Nothing to save yet')); return; }
+    var caseExisted = getHistory().some(function (x) { return x.caseId === rec.caseId && x.id !== rec.id; });
     var idx = upsertLocalHistory(rec);
-    toast(idx >= 0 ? t('Note updated in history') : t('Saved to history'));
+    if (idx >= 0) toast(t('Note updated in history'));
+    else if (caseExisted) toast(t('Saved as a new visit under {code} — next time, type only what changed.', { code: rec.caseId }), 5000);
+    else toast(t('Saved — your case code is {code}. Reuse it next visit and type only what changed.', { code: rec.caseId }), 6000);
     if (getCode()) pushNoteToServer(rec);
   }
 
   /* ---------- examples ---------- */
+
+  /* Guided first-run sample: Visit 1 already saved under CASE-DEMO, form ready for its follow-up. */
+  function loadSampleCase() {
+    var history = getHistory().filter(function (r) { return r.caseId !== 'CASE-DEMO'; });
+    history.unshift({
+      id: 'demo-visit1',
+      caseId: 'CASE-DEMO',
+      savedAt: new Date().toISOString(),
+      age: '34', visitType: 'New visit', location: '', language: 'English',
+      notes: '34F sore throat 3 days, fever 38.4, no cough. BP 118/76 HR 88 temp 38.4. Throat red, no exudate. Likely viral pharyngitis. Paracetamol 500mg prn, fluids, review if fever persists beyond 3 days.',
+      demographics: { age: '34', sex: 'female' },
+      engine: { engine: 'demo' },
+      guide: null,
+      sections: {
+        S: ['Sore throat for 3 days', 'Fever 38.4', 'No cough'],
+        O: ['BP 118/76, HR 88, Temp 38.4', 'Throat red, no exudate'],
+        A: ['Likely viral pharyngitis'],
+        P: ['Paracetamol 500mg prn', 'Fluids', 'Review if fever persists beyond 3 days']
+      }
+    });
+    save(KEYS.history, history);
+    updateHistoryCount();
+    renderHistory();
+
+    $('patientAge').value = '34';
+    $('visitType').value = 'Follow-up';
+    $('patientLocation').value = '';
+    setCaseCode('CASE-DEMO');
+    $('notesInput').value = 'Fever gone today, throat pain much better, mild cough remains. Continue paracetamol 500mg twice daily for 3 days, fluids, review if fever returns.';
+    grow($('notesInput'));
+    clearAttachments(true);
+    showPrivacyNote(0);
+    guideSeq++;
+    state.parsed = null;
+    state.currentId = null;
+    state.guide = null;
+    state.guideLoading = false;
+    state.guideError = '';
+    renderOutput();
+    $('notesInput').focus();
+    toast(t('Sample Visit 1 saved under CASE-DEMO — edit the follow-up notes and press Generate'), 6000);
+  }
 
   function loadExample(key) {
     var ex = P.EXAMPLES[key];
@@ -1721,6 +2165,7 @@
     $('patientAge').value = ex.age;
     $('visitType').value = ex.visitType;
     $('patientLocation').value = ex.location || '';
+    setCaseCode('');
     $('notesInput').value = ex.notes;
     grow($('notesInput'));
     clearAttachments(true);
@@ -1737,6 +2182,7 @@
       var copy = Object.assign({}, rec);
       var recChanged = false;
       if ('name' in copy) { delete copy.name; recChanged = true; }
+      if (!copy.caseId) { copy.caseId = newCaseCode(); recChanged = true; }
       if (typeof copy.notes === 'string') {
         var n = scrubText(copy.notes);
         if (n.count) { copy.notes = n.text; recChanged = true; }
@@ -1900,6 +2346,8 @@
       toast(t('Selected — press Ctrl+C (or ⌘C) to copy'));
     });
     $('saveBtn').addEventListener('click', saveToHistory);
+    var sampleBtn = $('sampleCaseBtn');
+    if (sampleBtn) sampleBtn.addEventListener('click', loadSampleCase);
 
     // Print/Export modal buttons
     $('doPdfBtn').addEventListener('click', function () {
@@ -1928,11 +2376,22 @@
       if (!btn) return;
       var id = btn.getAttribute('data-id');
       if (btn.getAttribute('data-action') === 'open') openHistoryItem(id);
+      else if (btn.getAttribute('data-action') === 'case') openCase(btn.getAttribute('data-case'));
+      else if (btn.getAttribute('data-action') === 'followup') startFollowUp(btn.getAttribute('data-case'));
       else if (btn.getAttribute('data-action') === 'delete') deleteHistoryItem(id);
+      else if (btn.getAttribute('data-action') === 'delete-case') deleteCase(btn.getAttribute('data-case'));
+    });
+
+    $('closeCaseBtn').addEventListener('click', closeCaseModal);
+    $('caseModal').addEventListener('click', function (e) { if (e.target === this) closeCaseModal(); });
+    $('caseAskBtn').addEventListener('click', askAboutCase);
+    $('caseFollowBtn').addEventListener('click', function () { startFollowUp(); });
+    $('caseAskInput').addEventListener('keydown', function (e) {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); askAboutCase(); }
     });
 
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') { closePrintModal(); closeCopyModal(); closeDrawer(); closeAiModal(); toggleCodeRow(false); }
+      if (e.key === 'Escape') { closePrintModal(); closeCopyModal(); closeDrawer(); closeAiModal(); toggleCodeRow(false); closeCaseModal(); }
     });
 
     // Attachments: picker, drag & drop, clipboard paste, remove

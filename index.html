@@ -6,9 +6,9 @@
   <title>ChartCadet — From rough notes to rounds-ready charts</title>
   <meta name="robots" content="noindex, nofollow">
   <meta name="referrer" content="no-referrer">
-  <meta name="description" content="ChartCadet turns de-identified rough clinical notes — typed or a photo/PDF — into clean SOAP notes, a differential &amp; workup guide, referral letters and discharge summaries. Built for medical students. No sign-up, no patient identifiers.">
+  <meta name="description" content="ChartCadet turns de-identified rough clinical notes — typed or a photo/PDF — into clean SOAP notes, a differential &amp; workup guide, referral letters and discharge summaries. Built for clinicians and learners at every stage. No sign-up, no patient identifiers.">
   <meta property="og:title" content="ChartCadet — rounds-ready charts from rough notes">
-  <meta property="og:description" content="Type or snap rough clinical notes (no patient identifiers) → SOAP note, differential &amp; workup guide, referral letter, discharge summary. Built for medical students — no sign-up needed.">
+  <meta property="og:description" content="Type or snap rough clinical notes (no patient identifiers) → SOAP note, differential &amp; workup guide, referral letter, discharge summary. Built for clinicians and learners at every stage — no sign-up needed.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="ChartCadet">
   <meta name="twitter:card" content="summary">
@@ -34,7 +34,7 @@
           <option value="ro">Română</option>
         </select>
       </label>
-      <span id="trialBadge" class="badge">5 free notes left</span>
+      <span id="trialBadge" class="badge">15 free notes left</span>
       <button id="codeBtn" class="btn ghost sm" type="button">Have a code?</button>
       <button id="aiBtn" class="btn ghost sm ai-btn" type="button"><span class="dot"></span> AI: Built-in</button>
       <button id="historyBtn" class="btn ghost" type="button">History <span id="historyCount" class="pill">0</span></button>
@@ -52,7 +52,7 @@
   <main class="layout">
     <!-- INPUT -->
     <section id="inputCard" class="card input-card" aria-labelledby="inputTitle">
-      <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Built for med students &amp; new doctors</p>
+      <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span> Built for all clinicians, residents &amp; students</p>
       <h1 id="inputTitle" data-i18n-html="heroTitle">From rough notes to <span class="hl">rounds-ready</span> charts.</h1>
       <p class="sub">Jot it the way you already think — typed, snapped or pasted. ChartCadet shapes it into a clean SOAP note, a bedside differential &amp; workup guide, a referral letter and a discharge summary.</p>
 
@@ -73,6 +73,15 @@
         </div>
       </details>
 
+      <details class="getting-started">
+        <summary><b>New here? Cases &amp; follow-ups in 30 seconds</b></summary>
+        <ol>
+          <li>Type rough notes (or load a demo below), press <b>Generate notes</b>, check the lines, then <b>Save to history</b>. A case code like <b>CASE-7F3K</b> is created for you.</li>
+          <li>Next visit for the same patient: keep that code, and type <b>only what changed</b> — previous visits are included automatically.</li>
+          <li>In <b>History</b>, everything for one patient sits under one case. Open <b>Timeline &amp; Ask</b> to see all visits together or ask the AI a question about the case.</li>
+        </ol>
+      </details>
+
       <div class="meta-grid">
         <label class="field">Age
           <input id="patientAge" type="number" min="0" max="130" placeholder="34">
@@ -88,6 +97,10 @@
         <label class="field">Patient location <span class="opt">optional</span>
           <input id="patientLocation" type="text" maxlength="80" list="locationHints" placeholder="City, country" autocomplete="off" spellcheck="false">
           <span class="field-hint">Adds local epidemiology to the differential &amp; workup. City/country only — never a home address.</span>
+        </label>
+        <label class="field">Case code <span class="opt">optional</span>
+          <input id="caseCode" type="text" maxlength="24" placeholder="CASE-7F3K" autocomplete="off" spellcheck="false">
+          <span class="field-hint">Leave blank for a new case (a code is added when you save). Reuse the same code to add a follow-up visit to the same patient — then type only what changed; previous visits are included automatically. Never a name or MRN.</span>
         </label>
         <label class="field">Note language
           <select id="noteLanguage" data-i18n-skip>
@@ -148,6 +161,7 @@
         <button class="chip" type="button" data-example="soreThroat">Sore throat</button>
         <button class="chip" type="button" data-example="diabetes">Diabetes follow-up</button>
         <button class="chip" type="button" data-example="chestPain">Chest pain</button>
+        <button id="sampleCaseBtn" class="chip sample-chip" type="button">Try sample patient (visit 1 + follow-up)</button>
       </div>
 
       <button id="generateBtn" class="btn primary big" type="button">
@@ -248,6 +262,25 @@
     <p class="drawer-note">Private to this browser — saved notes stay on this device and are never uploaded or shown to anyone else.</p>
     <div id="historyList" class="history-list"></div>
   </aside>
+
+  <!-- CASE TIMELINE + ASK MODAL -->
+  <div id="caseModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="caseTitle">
+    <div class="modal">
+      <button id="closeCaseBtn" class="icon-btn close" type="button" aria-label="Close case">×</button>
+      <h2 id="caseTitle">Case</h2>
+      <p class="sub">Visits oldest first. Ask questions grounded in this de-identified case only — answers cite visit dates and say “not stated” when the notes don’t say.</p>
+      <div id="caseTimeline" class="case-timeline"></div>
+      <label class="field block" style="margin-top:14px">Ask about this case
+        <textarea id="caseAskInput" rows="3" spellcheck="true" placeholder="e.g. What changed at the last visit? What labs are still pending? Why was this medication stopped?"></textarea>
+      </label>
+      <p class="hint">Ctrl + Enter to ask. Asking with Gemini counts as one free generation.</p>
+      <div class="output-actions">
+        <button id="caseFollowBtn" class="btn ghost" type="button">+ New follow-up for this case</button>
+        <button id="caseAskBtn" class="btn primary" type="button">Ask AI</button>
+      </div>
+      <div id="caseAskAnswer" class="case-answer" role="status"></div>
+    </div>
+  </div>
 
   <!-- AI SETTINGS MODAL -->
   <div id="aiModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="aiTitle">
