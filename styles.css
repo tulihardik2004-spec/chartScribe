@@ -1099,3 +1099,8 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); backgr
   box-shadow: 0 14px 30px -14px rgba(154, 52, 18, .35);
   -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
 }
+
+/* FAQ page (faq.html) */
+.faq-item { padding: 10px 0; border-bottom: 1px solid #f3e2c7; }
+.faq-item h3 { margin: 0 0 4px; font-size: 1em; }
+.faq-item p { margin: 0; color: var(--muted); }

@@ -330,7 +330,21 @@
     "sign": 'semn',
     "female": 'sex feminin',
     "male": 'sex masculin',
-    "De-identified patient": 'Pacient anonimizat'
+    "De-identified patient": 'Pacient anonimizat',
+    "Frequently asked questions": 'Întrebări frecvente',
+    "Back to app": 'Înapoi la aplicație',
+    "What is ChartCadet?": 'Ce este ChartCadet?',
+    "How many free notes do I get?": 'Câte note gratuite primesc?',
+    "What are case codes?": 'Ce sunt codurile de caz?',
+    "How do I add a follow-up visit?": 'Cum adaug o vizitare de urmărire?',
+    "Can I ask the AI about a case?": 'Pot să întreab despre un caz?',
+    "How do I get a PDF?": 'Cum obții un fișier PDF?',
+    "ChartCadet turns de-identified rough clinical notes into clean SOAP notes, a differential and workup guide, referral letters and discharge summaries.": 'ChartCadet transformă notițele brute, anonimizate, în note SOAP clare, un ghid de diferențial și planificare, scrisuri de referal și rezumate de încădere.',
+    "15 free notes, then the demo trial is complete. Access codes give unlimited notes.": '15 note gratuite, apoi demonstrația este completată. Codurile de acces oferă note nelimitate.',
+    "A case code like CASE-7F3K groups all visits for the same patient. Reuse the code and type only what changed; previous visits are included automatically.": 'Un cod de caz precum CASE-7F3K grupează toate vizitele pentru același pacient. Reutilizează codul și scrie doar ce s-a schimbat; vizitele anterioare sunt incluse automat.',
+    "Save a note under a case code, then in History open the case and press Add follow-up, or keep the code and generate a new visit for the same patient.": 'Salvează o notă sub un cod de caz, apoi în Istoric deschide cazul și apasă Adaugă urmărire, sau reține codul și generează o nouă vizitare pentru același pacient.',
+    "Yes — open Timeline & Ask in History to see all visits together and ask questions about the case.": 'Da — deschide Cronologie și întrebări (Timeline & Ask) în Istoric pentru a vedea toate vizitele împreună și a întreba despre caz.',
+    "Press Download PDF to save a PDF of the current output. For case visits, each visit's SOAP parts are included.": 'Apasă Descarcă PDF pentru a salva un fișier PDF al output-ului curent. Pentru vizitele de caz, fiecare partea SOAP este inclusă.'
   };
 
   /* Markup-heavy static blocks, keyed by data-i18n-html attribute. */

@@ -51,7 +51,7 @@ const MIME = {
 };
 
 // Only these files are served. .env, server.js, tests and everything else stay private.
-const PUBLIC_FILES = new Set(['index.html', 'styles.css', 'app.js', 'parser.js', 'privacy.js', 'pdf.js', 'gemini.js', 'i18n.js', 'README.md']);
+const PUBLIC_FILES = new Set(['index.html', 'faq.html', 'styles.css', 'app.js', 'parser.js', 'privacy.js', 'pdf.js', 'gemini.js', 'i18n.js', 'README.md']);
 
 function sendJson(res, status, obj) {
   res.writeHead(status, withSecurityHeaders({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }));

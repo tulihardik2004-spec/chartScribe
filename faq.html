@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FAQ — ChartCadet</title>
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="ChartCadet FAQ: what it is, free notes, case codes, follow-ups, Timeline & Ask, PDF export and privacy.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d8a83'/%3E%3Cpath d='M9 7v7a5 5 0 0 0 10 0V7M14 19v2a5 5 0 0 0 10 0v-3' fill='none' stroke='white' stroke-width='2.6' stroke-linecap='round'/%3E%3Ccircle cx='24' cy='15' r='2.4' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3v6a4 4 0 0 0 8 0V3"/><path d="M9 13v2a5 5 0 0 0 10 0v-3"/><circle cx="19" cy="9.5" r="2.1"/></svg>
+      </span>
+      <span class="brand-copy">
+        <span class="brand-name">Chart<b>Cadet</b></span>
+        <span class="brand-tag">The med student's charting sidekick</span>
+      </span>
+    </div>
+    <div class="top-actions">
+      <label class="lang-switch" title="Interface language">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+        <select id="uiLang" aria-label="Interface language" title="Interface language" autocomplete="off" data-i18n-skip>
+          <option value="en">English</option>
+          <option value="ro">Română</option>
+        </select>
+      </label>
+      <a class="btn ghost sm" href="index.html">Back to app</a>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="card faq-card" aria-labelledby="faqTitle">
+      <h1 id="faqTitle">Frequently asked questions</h1>
+      <div class="faq-list">
+        <div class="faq-item">
+          <h3>What is ChartCadet?</h3>
+          <p>ChartCadet turns de-identified rough clinical notes into clean SOAP notes, a differential and workup guide, referral letters and discharge summaries.</p>
+        </div>
+        <div class="faq-item">
+          <h3>How many free notes do I get?</h3>
+          <p>15 free notes, then the demo trial is complete. Access codes give unlimited notes.</p>
+        </div>
+        <div class="faq-item">
+          <h3>What are case codes?</h3>
+          <p>A case code like CASE-7F3K groups all visits for the same patient. Reuse the code and type only what changed; previous visits are included automatically.</p>
+        </div>
+        <div class="faq-item">
+          <h3>How do I add a follow-up visit?</h3>
+          <p>Save a note under a case code, then in History open the case and press Add follow-up, or keep the code and generate a new visit for the same patient.</p>
+        </div>
+        <div class="faq-item">
+          <h3>Can I ask the AI about a case?</h3>
+          <p>Yes — open Timeline &amp; Ask in History to see all visits together and ask questions about the case.</p>
+        </div>
+        <div class="faq-item">
+          <h3>How do I get a PDF?</h3>
+          <p>Press Download PDF to save a PDF of the current output. For case visits, each visit's SOAP parts are included.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="i18n.js"></script>
+  <script>
+    (function () {
+      var sel = document.getElementById('uiLang');
+      if (window.ChartI18n) {
+        var lang = ChartI18n.getLang();
+        if (sel) {
+          sel.value = lang;
+          sel.addEventListener('change', function () {
+            ChartI18n.setLang(sel.value);
+            ChartI18n.applyStatic(sel.value);
+          });
+        }
+        ChartI18n.applyStatic(lang);
+      }
+    })();
+  </script>
+</body>
+</html>
